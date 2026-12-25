@@ -169,7 +169,7 @@ impl Render for Members {
         // whoever started the session or the Jam may send anyone else out of it
         let removable = matches!(
             gathering,
-            Gathering::Session { hosting: true, .. } | Gathering::Jam { owner: true, .. }
+            Gathering::Session { hosting: true, .. }
         );
         let session = matches!(gathering, Gathering::Session { .. });
         let actions = self.actions(gathering);

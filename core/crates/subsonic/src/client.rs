@@ -131,6 +131,8 @@ pub struct SubsonicClient {
     /// Set once Navidrome's own API refuses this account's sign-in, so subtitle lookups stop
     /// rather than trying the rate-limited sign-in again on every list.
     subtitles_failed: Arc<AtomicBool>,
+    /// The server's device channel, set once at sign-in when it has one.
+    pub(crate) connect: Option<Arc<music::connect::Connect>>,
 }
 
 /// The request options that take a `musicFolderId`, so `SubsonicClient::scoped` can limit any
@@ -241,6 +243,7 @@ impl SubsonicClient {
             navidrome: Arc::default(),
             token: Arc::default(),
             subtitles_failed: Arc::default(),
+            connect: None,
         })
     }
 
@@ -740,9 +743,56 @@ impl SubsonicClient {
         })
     }
 
+    pub(crate) fn username(&self) -> &str {
+        &self.username
+    }
+
+    /// The signed address of a `/rest` method, ready for more query parameters.
+    pub(crate) fn endpoint(&self, method: &str) -> String {
+        format!("{}/rest/{method}?{}", self.server, self.signed)
+    }
+
+    /// Posts a `/rest` method the client library does not know and answers its
+    /// `subsonic-response`, failing when the server refuses it.
+    pub(crate) async fn call(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+    ) -> Result<serde_json::Value> {
+        let mut form = self.signed.clone();
+        for (key, value) in params {
+            form.push_str(&format!("&{key}={}", escape::component(value)));
+        }
+        let mut answer: serde_json::Value = self
+            .http
+            .post(format!("{}/rest/{method}", self.server))
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(form)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?
+            .error_for_status()
+            .map_err(reqwest::Error::without_url)?
+            .json()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        let response = answer["subsonic-response"].take();
+        if response["status"] != "ok" {
+            bail!(
+                "{method}: {}",
+                response["error"]["message"].as_str().unwrap_or("refused")
+            );
+        }
+        Ok(response)
+    }
+
     /// Whether the server lists the OpenSubsonic extension `name`, asked once per client. A
     /// plain Subsonic server has no extension list and answers with an error, which counts as no.
-    async fn lists(&self, name: &str) -> bool {
+    pub(crate) async fn lists(&self, name: &str) -> bool {
         self.extensions
             .get_or_init(|| async {
                 match self
@@ -1009,6 +1059,10 @@ impl SubsonicClient {
 
 #[async_trait]
 impl MusicApi for SubsonicClient {
+    fn connect(&self) -> Option<Arc<music::connect::Connect>> {
+        self.connect.clone()
+    }
+
     /// Sizes a track or album cover up for the player and the system media controls. The
     /// original is left to `cover_original`, so a whole scan never downloads for the player.
     fn cover_at(&self, cover: &str, size: CoverSize) -> Option<String> {

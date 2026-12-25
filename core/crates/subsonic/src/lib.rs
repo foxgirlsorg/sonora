@@ -3,6 +3,7 @@
 
 pub mod auth;
 mod client;
+mod connect;
 mod lyrics;
 mod playback;
 mod wire;
@@ -111,6 +112,7 @@ impl SubsonicProvider {
                 libraries,
             },
         )?;
+        let client = connect::attach(client, slug).await;
         let api = Arc::new(client.clone());
         Ok(ProviderSession {
             profile,
@@ -149,6 +151,7 @@ impl SubsonicProvider {
                 let covers = client.takes_playlist_covers().await;
                 let smart = client.takes_smart_playlists().await;
                 let shares = client.takes_shares().await;
+                let client = connect::attach(client, slug).await;
                 let api = Arc::new(client.clone());
                 Ok(Some(ProviderSession {
                     profile,

@@ -3,7 +3,7 @@ use gpui::{App, Context, Entity, SharedString, Window, div};
 use i18n::t;
 use input::ShowMembers;
 use music::connect::{DeviceKind, Elsewhere};
-use state::{Devices, Listening, Sonora};
+use state::{Devices, Sonora};
 use ui::{ActiveTheme as _, Menu, MenuItem, Picker, Popovers, Spin, Spinner, SubmenuState, Text};
 
 use crate::chrome::jam;
@@ -15,13 +15,10 @@ const KEY: &str = "sessions";
 const MEMBER_FACES: usize = 3;
 const MEMBER_FACE: f32 = 0.7;
 
-/// The player bar's Sessions button, for listening elsewhere and together: the account's other
-/// devices and the Jam when the provider has a device network the listener keeps on, and Sonora
-/// Sessions on every streaming provider. It draws nothing while no streaming provider is signed
-/// in.
+/// The player bar's devices button, for listening elsewhere and together: the account's other
+/// devices and the listening session, when the server has them. It draws nothing otherwise.
 pub(crate) struct SessionsButton {
     devices: Entity<Devices>,
-    listening: Entity<Listening>,
     popovers: Popovers,
     /// The Spotify Jams submenu, kept between frames so it stays open under the pointer.
     jams: SubmenuState,
@@ -32,13 +29,10 @@ pub(crate) struct SessionsButton {
 impl SessionsButton {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let devices = Sonora::global(cx).devices.clone();
-        let listening = Sonora::global(cx).listening.clone();
         cx.observe(&devices, |_, _, cx| cx.notify()).detach();
-        cx.observe(&listening, |_, _, cx| cx.notify()).detach();
 
         Self {
             devices,
-            listening,
             popovers: Popovers::default(),
             jams: SubmenuState::default(),
             spin: Spin::default(),
@@ -170,7 +164,7 @@ impl SessionsButton {
             }
         }
         MenuItem::new("spotify-jams", t!("devices-spotify-jams"))
-            .icon("icons/spotify.svg")
+            .icon("icons/users-round-collaboration.svg")
             .submenu(
                 Menu::new("spotify-jams-menu")
                     .w(Picker::WIDE)
@@ -202,56 +196,13 @@ impl SessionsButton {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(ShowMembers), cx)),
         )
     }
-
-    /// Starting or joining a Sonora Session, or what to do with the one the listener is in.
-    fn session_items(&self, cx: &App) -> Vec<MenuItem> {
-        let listening = self.listening.clone();
-        let state = listening.read(cx);
-        let Some(room) = state.room() else {
-            return vec![
-                MenuItem::new("session-start", t!("devices-session-start"))
-                    .icon("icons/users-round-collaboration.svg")
-                    .when(state.asking(), MenuItem::disabled)
-                    .on_click({
-                        let listening = listening.clone();
-                        move |_, _, cx| listening.update(cx, |listening, cx| listening.start(cx))
-                    }),
-                MenuItem::new("session-join", t!("devices-session-join"))
-                    .icon("icons/rectangle-ellipsis.svg")
-                    .when(state.asking(), MenuItem::disabled)
-                    .on_click(move |_, _, cx| {
-                        listening.update(cx, |listening, cx| listening.show_join(true, cx))
-                    }),
-            ];
-        };
-        vec![
-            MenuItem::new("session-code", t!("devices-session-code-menu"))
-                .icon("icons/rectangle-ellipsis.svg")
-                .on_click({
-                    let listening = listening.clone();
-                    move |_, _, cx| {
-                        listening.update(cx, |listening, cx| listening.show_code(true, cx))
-                    }
-                }),
-            MenuItem::new(
-                "session-leave",
-                match room.hosting() {
-                    true => t!("devices-session-end"),
-                    false => t!("devices-session-leave"),
-                },
-            )
-            .icon("icons/log-out.svg")
-            .on_click(move |_, _, cx| listening.update(cx, |listening, cx| listening.leave(cx))),
-        ]
-    }
 }
 
 impl Render for SessionsButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.devices.read(cx);
         let connect = state.available();
-        let listening = self.listening.read(cx);
-        if !connect && !listening.available(cx) {
+        if !connect {
             return div().into_any_element();
         }
 
@@ -263,7 +214,6 @@ impl Render for SessionsButton {
 
         let theme = *cx.theme();
         let elsewhere = state.away().cloned().filter(|_| connect);
-        let together = listening.room().is_some();
         let mut items = match connect {
             true => self.connect_items(elsewhere.as_ref(), cx),
             false => Vec::new(),
@@ -275,10 +225,9 @@ impl Render for SessionsButton {
             items.push(self.jam_item(cx));
         }
         items.extend(self.members_item(window, cx));
-        items.extend(self.session_items(cx));
         // an accent dot over the icon says a session or a Jam is under way, or that playback is on
         // another device
-        let busy = together || state.jam().is_some_and(|_| connect) || elsewhere.is_some();
+        let busy = state.jam().is_some_and(|_| connect) || elsewhere.is_some();
 
         // while playback is handed to another device the button turns a loader, and otherwise
         // wears the icon of the device that plays

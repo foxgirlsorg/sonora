@@ -30,9 +30,8 @@ const CODE: Pixels = px(220.);
 /// they spread apart, both as parts of a face's width.
 const FACE_OVERLAP: f32 = 0.5;
 const FACE_GAP: f32 = 0.15;
-/// What a Jam link carries somewhere in it: a short link, a shared one, or the address Spotify
-/// itself gives a session. Text without one of these is not looked up.
-const JAM_LINKS: [&str; 3] = ["spotify.link/", "socialsession/", "sessions/join/"];
+/// How long a session code is. Text of another shape is not looked up.
+const CODE_LENGTH: usize = 8;
 /// How wide the join dialog stands, in covers, so a whole link fits beside the paste button.
 const JOIN_WIDTH: f32 = 3.2;
 /// The ring round each face that parts it from the one it covers.
@@ -170,9 +169,7 @@ impl JamJoin {
     /// The link in the field, when it reads as one.
     fn wanted(&self, cx: &App) -> Option<String> {
         let text = self.link.read(cx).text().trim();
-        JAM_LINKS
-            .iter()
-            .any(|marker| text.contains(marker))
+        (text.len() == CODE_LENGTH && text.bytes().all(|b| b.is_ascii_alphanumeric()))
             .then(|| text.to_owned())
     }
 
