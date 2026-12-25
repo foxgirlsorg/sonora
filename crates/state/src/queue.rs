@@ -61,9 +61,9 @@ pub struct Queue {
     blocked: Entity<Blocked>,
 }
 
-/// Leaves out the coming songs of blocked artists, but for those queued by hand. A queue with
-/// nothing else in it is left whole.
-fn sift(order: &mut Order<Origin>, blocked: &HashSet<String>) {
+/// Leaves out the coming songs of blocked artists. Those queued by hand stay unless `queued` says
+/// otherwise, as it does when an artist is blocked. A queue with nothing else is left whole.
+fn sift(order: &mut Order<Origin>, blocked: &HashSet<String>, queued: bool) {
     let skipped = |track: &Track| crate::blocked::skips(blocked, track);
     if blocked.is_empty()
         || (order.current().is_none_or(skipped) && order.upcoming().all(skipped))
@@ -75,7 +75,8 @@ fn sift(order: &mut Order<Origin>, blocked: &HashSet<String>) {
         .zip(order.upcoming_uids())
         .enumerate()
         .filter(|(at, (track, _))| {
-            skipped(track) && order.kind(QueuePosition::Upcoming(*at)) != Some(QueueKind::Queued)
+            skipped(track)
+                && (queued || order.kind(QueuePosition::Upcoming(*at)) != Some(QueueKind::Queued))
         })
         .map(|(_, (_, uid))| uid.to_owned())
         .collect();
@@ -100,7 +101,11 @@ impl Queue {
         cx: &mut Context<Self>,
     ) -> Self {
         // blocking an artist drops their coming songs at once
-        cx.observe(&blocked, |this, _, cx| this.edit(cx, |_| ())).detach();
+        cx.observe(&blocked, |this, blocked, cx| {
+            let ids = blocked.read(cx).ids();
+            this.edit(cx, |order| sift(order, &ids, true));
+        })
+        .detach();
 
         cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::SignedOut => this.edit(cx, Order::purge),
@@ -130,10 +135,18 @@ impl Queue {
 
     /// Runs `edit` on the order. When it changed anything, the queue is saved and redrawn.
     fn edit<T>(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Order<Origin>) -> T) -> T {
+        let blocked = self.blocked.read(cx).ids();
+        self.mirror(cx, |order| {
+            let answer = edit(order);
+            sift(order, &blocked, false);
+            answer
+        })
+    }
+
+    /// `edit` without leaving anything out, for a queue another device owns.
+    fn mirror<T>(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Order<Origin>) -> T) -> T {
         let before = self.order.revision();
         let answer = edit(&mut self.order);
-        let blocked = self.blocked.read(cx).ids();
-        sift(&mut self.order, &blocked);
         if self.order.revision() != before {
             self.remember(cx);
             cx.notify();
@@ -295,7 +308,7 @@ impl Queue {
         reach: Reach,
         cx: &mut Context<Self>,
     ) {
-        self.edit(cx, |order| {
+        self.mirror(cx, |order| {
             order.replace_remote(past, current, upcoming, reach)
         });
     }
