@@ -1144,7 +1144,11 @@ impl TableSource for TrackSource {
             return self.index_cell(&cell, track, cx);
         }
         let faded = muted.opacity(0.5);
-        let (title, detail) = match self.plays_now(track, cx) {
+        let blocked = Sonora::global(cx)
+            .blocked
+            .read(cx)
+            .any(&track.artist_refs);
+        let (title, detail) = match self.plays_now(track, cx) && !blocked {
             true => (None, muted),
             false => (Some(faded), faded),
         };

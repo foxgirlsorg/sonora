@@ -1169,9 +1169,13 @@ impl Playback {
 
     /// Which of `tracks` a collection opens with.
     fn opener(&self, tracks: &[Track], cx: &Context<Self>) -> Option<usize> {
-        opener(tracks, self.queue.read(cx).shuffle(), |track| {
-            self.unreachable_reason(track, cx).is_none()
+        let queue = self.queue.read(cx);
+        let reachable = |track: &Track| self.unreachable_reason(track, cx).is_none();
+        opener(tracks, queue.shuffle(), |track| {
+            reachable(track) && !queue.blocks(track, cx)
         })
+        // a collection of blocked artists alone still opens
+        .or_else(|| opener(tracks, queue.shuffle(), reachable))
     }
 
     /// Plays `seed` now and fills the queue behind it with its radio once that arrives.

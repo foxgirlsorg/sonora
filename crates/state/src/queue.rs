@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
@@ -10,7 +11,7 @@ use logic::station::Station;
 use music::connect::{QueuedTrack, Repeat, Shuffle};
 use music::{Features, Track, TrackId};
 
-use crate::{AppSettings, Outcome, Session, SessionEvent, Toast, Toasts};
+use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Toast, Toasts};
 
 mod view;
 pub(crate) use logic::queue::Reach;
@@ -57,6 +58,30 @@ pub struct Queue {
     removed: Option<Reported<Taken>>,
     session: Entity<Session>,
     settings: Entity<AppSettings>,
+    blocked: Entity<Blocked>,
+}
+
+/// Leaves out the coming songs of blocked artists, but for those queued by hand. A queue with
+/// nothing else in it is left whole.
+fn sift(order: &mut Order<Origin>, blocked: &HashSet<String>) {
+    let skipped = |track: &Track| crate::blocked::skips(blocked, track);
+    if blocked.is_empty()
+        || (order.current().is_none_or(skipped) && order.upcoming().all(skipped))
+    {
+        return;
+    }
+    let uids: Vec<String> = order
+        .upcoming()
+        .zip(order.upcoming_uids())
+        .enumerate()
+        .filter(|(at, (track, _))| {
+            skipped(track) && order.kind(QueuePosition::Upcoming(*at)) != Some(QueueKind::Queued)
+        })
+        .map(|(_, (_, uid))| uid.to_owned())
+        .collect();
+    if !uids.is_empty() {
+        order.leave_out(&uids);
+    }
 }
 
 impl Deref for Queue {
@@ -71,8 +96,12 @@ impl Queue {
     pub fn new(
         session: Entity<Session>,
         settings: Entity<AppSettings>,
+        blocked: Entity<Blocked>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // blocking an artist drops their coming songs at once
+        cx.observe(&blocked, |this, _, cx| this.edit(cx, |_| ())).detach();
+
         cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::SignedOut => this.edit(cx, Order::purge),
             SessionEvent::LocalChanged => this.refresh_local(cx),
@@ -90,13 +119,21 @@ impl Queue {
             removed: None,
             session,
             settings,
+            blocked,
         }
+    }
+
+    /// Whether `track` is by a blocked artist.
+    pub(crate) fn blocks(&self, track: &Track, cx: &App) -> bool {
+        self.blocked.read(cx).any(&track.artist_refs)
     }
 
     /// Runs `edit` on the order. When it changed anything, the queue is saved and redrawn.
     fn edit<T>(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Order<Origin>) -> T) -> T {
         let before = self.order.revision();
         let answer = edit(&mut self.order);
+        let blocked = self.blocked.read(cx).ids();
+        sift(&mut self.order, &blocked);
         if self.order.revision() != before {
             self.remember(cx);
             cx.notify();

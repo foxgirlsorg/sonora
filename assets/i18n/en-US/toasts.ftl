@@ -282,3 +282,4 @@ toast-sample-lasting = This one stays until you close it
 toast-sample-burst = Toast number { $name }
 toast-scrobble-key-refused = { $name } refused the API key
 toast-scrobble-key-refused-note = Reconnect in Settings, or use an API key of your own.
+toast-block-failed = The artist could not be blocked or unblocked.

@@ -1,6 +1,7 @@
 mod ahead;
 mod ai_filter;
 mod artist;
+mod blocked;
 mod autostart;
 mod challenge;
 mod comments;
@@ -69,6 +70,7 @@ pub use detail::{Detail, DetailEvent};
 pub use devices::Devices;
 pub use discord::song_page as discord_song_page;
 pub use downloads::{Active, Downloads, DownloadsChanged, Pending, Remaining, downloaded};
+pub use blocked::Blocked;
 pub use drm::{CdmState, Drm};
 pub use equalizer::Equalizer;
 pub use folder::FolderShuffle;
@@ -298,6 +300,7 @@ pub(crate) fn settled<T>(result: Result<T>, cx: &mut gpui::App) -> std::result::
 
 pub struct Sonora {
     pub session: Entity<Session>,
+    pub blocked: Entity<Blocked>,
     /// Reads the page of the link the pointer rests on before it is pressed.
     pub ahead: Entity<Ahead>,
     pub control: Entity<Control>,
@@ -393,7 +396,8 @@ pub fn init(
     .detach();
     let cache = storage::Cache::standard();
     let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
-    let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), cx));
+    let blocked = cx.new(|cx| Blocked::new(session.clone(), io.clone(), cx));
+    let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), blocked.clone(), cx));
     // Playback starts no engine until a provider is up, so the saved device is handed over
     // before any stream opens.
     let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
@@ -556,6 +560,7 @@ pub fn init(
         sponsorblock,
         ai_filter,
         session,
+        blocked,
         control,
         comments,
         reposts,

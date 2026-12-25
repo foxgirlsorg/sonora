@@ -67,6 +67,15 @@ impl Features {
     }
 }
 
+/// The server keeps a list of artists the account never wants played on its own. Both calls
+/// answer the whole list of artist ids.
+#[async_trait]
+pub trait BlockedArtists: Send + Sync {
+    async fn blocked_artists(&self) -> Result<Vec<String>>;
+
+    async fn set_artist_blocked(&self, artist_id: &str, blocked: bool) -> Result<Vec<String>>;
+}
+
 /// A track can seed a station, which is what fills the queue behind it.
 #[async_trait]
 pub trait Radio: Send + Sync {
@@ -526,6 +535,7 @@ pub struct ArtistBios;
 /// put on, as with uploads to SoundCloud.
 pub struct TrackOpensDetails;
 
+impl Feature for dyn BlockedArtists {}
 impl Feature for dyn Radio {}
 impl Feature for dyn CollectionRadio {}
 impl Feature for dyn SmartShuffle {}

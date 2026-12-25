@@ -113,10 +113,12 @@ impl SubsonicProvider {
             },
         )?;
         let client = connect::attach(client, slug).await;
+        let blocks = client.lists("foxgirlsBlockedArtists").await;
         let api = Arc::new(client.clone());
         Ok(ProviderSession {
             profile,
-            features: features(&api, covers, smart, shares),
+            features: features(&api, covers, smart, shares)
+                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone()),
             api,
             playback: playback::factory(client),
             shape: Shape::Catalog(Catalog::Fixed),
@@ -152,10 +154,12 @@ impl SubsonicProvider {
                 let smart = client.takes_smart_playlists().await;
                 let shares = client.takes_shares().await;
                 let client = connect::attach(client, slug).await;
+                let blocks = client.lists("foxgirlsBlockedArtists").await;
                 let api = Arc::new(client.clone());
                 Ok(Some(ProviderSession {
                     profile,
-                    features: features(&api, covers, smart, shares),
+                    features: features(&api, covers, smart, shares)
+                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone()),
                     api,
                     playback: playback::factory(client),
                     shape: Shape::Catalog(Catalog::Fixed),

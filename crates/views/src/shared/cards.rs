@@ -18,6 +18,8 @@ const BULLET: SharedString = SharedString::new_static("·");
 /// How many of a release's credits a card lists. Anything past this is clipped by the card's
 /// own width before it can be read.
 const CARD_LINKS: usize = 3;
+/// How faded the card of a blocked artist or their album is.
+const BLOCKED: f32 = 0.4;
 
 pub(crate) fn album_card(
     id: impl Into<ElementId>,
@@ -67,6 +69,10 @@ pub(crate) fn told_album_card(
             cx.theme(),
         ))
         .map(|card| playable(card, origin, playing, playback))
+        .when(
+            Sonora::global(cx).blocked.read(cx).any(&album.artist_refs),
+            |card| card.opacity(BLOCKED),
+        )
         .press(move |_, _, cx| navigate(Destination::Album(opened.clone()), cx))
         .reads_ahead(Peek::Album(album.id.clone()))
         .menu(CardMenu::opener(
@@ -563,6 +569,10 @@ pub(crate) fn artist_card(
         .underline()
         .meta(i18n::lookup("artist-eyebrow", None))
         .map(|card| playable(card, origin, playing, playback))
+        .when(
+            Sonora::global(cx).blocked.read(cx).artist(artist.id.as_str()),
+            |card| card.opacity(BLOCKED),
+        )
         .press(move |_, _, cx| navigate(Destination::Artist(opened.clone()), cx))
         .reads_ahead(Peek::Artist(artist.id.clone()))
         .menu(CardMenu::opener(

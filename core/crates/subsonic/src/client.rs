@@ -1058,6 +1058,30 @@ impl SubsonicClient {
 }
 
 #[async_trait]
+impl music::features::BlockedArtists for SubsonicClient {
+    async fn blocked_artists(&self) -> Result<Vec<String>> {
+        let answer = self.call("getBlockedArtists", &[]).await?;
+        Ok(blocked_ids(&answer))
+    }
+
+    async fn set_artist_blocked(&self, artist_id: &str, blocked: bool) -> Result<Vec<String>> {
+        let blocked = blocked.to_string();
+        let params = [("id", artist_id), ("blocked", blocked.as_str())];
+        let answer = self.call("setArtistBlocked", &params).await?;
+        Ok(blocked_ids(&answer))
+    }
+}
+
+fn blocked_ids(answer: &serde_json::Value) -> Vec<String> {
+    answer["blockedArtists"]["id"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[async_trait]
 impl MusicApi for SubsonicClient {
     fn connect(&self) -> Option<Arc<music::connect::Connect>> {
         self.connect.clone()

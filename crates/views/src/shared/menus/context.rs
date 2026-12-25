@@ -1249,6 +1249,7 @@ pub(crate) fn artist_menu(
                 cx,
             ))
             .chain(collection_queue_items(played, playback, cx))
+            .chain(block_item(&artist_id, cx))
             .collect(),
             vec![copy_link_menu(
                 "copy-artist-link",
@@ -1261,6 +1262,28 @@ pub(crate) fn artist_menu(
                 cx,
             )],
         ],
+    )
+}
+
+/// "Don't play this artist", or its undoing, on a server that keeps such a list.
+fn block_item(artist: &ItemId, cx: &App) -> Option<MenuItem> {
+    let entity = Sonora::global(cx).blocked.clone();
+    let state = entity.read(cx);
+    if !state.available(cx) {
+        return None;
+    }
+    let id = artist.as_str().to_owned();
+    let blocked = state.artist(&id);
+    let label = match blocked {
+        true => t!("menu-unblock-artist"),
+        false => t!("menu-block-artist"),
+    };
+    Some(
+        MenuItem::new("block-artist", label)
+            .icon("icons/x.svg")
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |entity, cx| entity.set(id.clone(), !blocked, cx))
+            }),
     )
 }
 
