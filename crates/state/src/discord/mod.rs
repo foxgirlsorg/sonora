@@ -40,7 +40,7 @@ const MUSIC: &str = "Music";
 const SONORA_KEY: &str = "sonora";
 const SONORA: &str = "Sonora";
 /// Where the Sonora button sends a friend who presses it.
-const SONORA_URL: &str = "https://sonorahq.org";
+const SONORA_URL: &str = "https://github.com/foxgirlsorg/sonora";
 /// How long an uploaded cover is shown before it is uploaded again. The cover server keeps it for
 /// three hours, so a status that runs longer never points at a picture that has gone.
 const UPLOAD_FRESH: Duration = Duration::from_secs(150 * 60);
