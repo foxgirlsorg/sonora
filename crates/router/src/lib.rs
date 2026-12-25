@@ -197,7 +197,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Every page, the sections first and the drill-ins after them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::Providers,
         Self::General,
         Self::Appearance,
@@ -211,7 +211,6 @@ impl SettingsPage {
         Self::About,
         Self::Keybinds,
         Self::LyricsSources,
-        Self::MusicFolders,
         Self::RadioStations,
         Self::Accounts,
     ];

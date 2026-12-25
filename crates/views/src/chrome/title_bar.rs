@@ -348,11 +348,10 @@ impl TitleBar {
     fn account(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.clone();
         let mut infos: Vec<ProviderInfo> = Vec::new();
-        let mut offline = None;
         for source in session.read(cx).sources() {
             match source {
                 Source::Account(info) => infos.push(info),
-                Source::Offline { active, .. } => offline = Some(active),
+                Source::Offline { .. } => {}
             }
         }
         let guest = || {
@@ -443,7 +442,6 @@ impl TitleBar {
             );
         }
         services.extend(guest());
-        services.extend(offline.map(|active| offline_item(&session, active)));
         // the account's own page leads the menu, on a provider that keeps one
         let own = session.read(cx).own_page().map(|id| {
             let page = cells::account(id.to_owned(), Shelf::Streaming, cx);
@@ -858,26 +856,6 @@ fn identity_item(
             Err(error) => log::warn!("account: cannot switch the {slug} account: {error:#}"),
         }
     })
-}
-
-/// The account menu's offline entry. Picking it with no music folder chosen asks for one first.
-fn offline_item(session: &Entity<Session>, active: bool) -> MenuItem {
-    let session = session.clone();
-    MenuItem::new("account-offline", t!("login-offline-title"))
-        .icon(crate::shared::blend::LOCAL_MARK)
-        .selected(active)
-        .on_click(move |_, _, cx| {
-            if session.read(cx).local_only() {
-                return;
-            }
-            match session.read(cx).local_paths().is_empty() {
-                true => crate::shared::local::choose_offline_folder(open_startup, cx),
-                false => {
-                    session.update(cx, |session, cx| session.use_local(cx));
-                    open_startup(cx);
-                }
-            }
-        })
 }
 
 /// The title bar's center slot. It fills the room between the side controls and draws its items

@@ -103,7 +103,6 @@ impl SettingsView {
     pub(super) fn accounts_groups(&self) -> Vec<Group> {
         vec![Group::new("settings-group-library").rows([
             Slot::AccountsLink,
-            Slot::LocalFolder,
             Slot::RadioLink,
         ])]
     }
@@ -812,7 +811,7 @@ impl SettingsView {
             None => info.active && !signed_out && !offline,
         };
         let mut groups: Vec<Vec<state::ProviderInfo>> = Vec::new();
-        let mut local = None;
+        let local: Option<Card> = None;
         for source in session.sources() {
             match source {
                 Source::Account(info) => {
@@ -821,14 +820,8 @@ impl SettingsView {
                         None => groups.push(vec![info]),
                     }
                 }
-                Source::Offline { active, .. } => {
-                    local = Some(Card::Offline {
-                        active: match chosen {
-                            Some(picked) => picked == OFFLINE,
-                            None => active,
-                        },
-                    });
-                }
+                // local files are not part of this app
+                Source::Offline { .. } => {}
             }
         }
         groups
