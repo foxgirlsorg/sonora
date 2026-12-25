@@ -14,9 +14,9 @@ type Action = Rc<dyn Fn(&(), &mut Window, &mut App)>;
 /// keeps them, so what is typed survives a redraw.
 #[derive(Clone)]
 pub(crate) struct Credentials {
-    server: Entity<Input>,
-    username: Entity<Input>,
-    password: Entity<Input>,
+    pub(crate) server: Entity<Input>,
+    pub(crate) username: Entity<Input>,
+    pub(crate) password: Entity<Input>,
     name: Entity<Input>,
 }
 
@@ -91,6 +91,11 @@ impl Credentials {
             password,
             name: (!name.is_empty()).then_some(name),
         })
+    }
+
+    /// Whether the address, username and password are all typed, marking the ones that are not.
+    pub(crate) fn complete(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.check(&[&self.server, &self.username, &self.password], window, cx)
     }
 
     /// Marks every field in `needed` that is still empty and moves the focus to the first of

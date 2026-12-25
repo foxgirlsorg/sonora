@@ -47,21 +47,9 @@ const FIRST_SIZE: Size<Pixels> = size(px(920.), px(640.));
 /// burst has to stay quiet before it's considered over, so every file lands in one queue
 /// instead of racing the others in.
 const OPEN_COALESCE: Duration = Duration::from_millis(250);
-/// How long quitting waits for Spotify to answer a sign-in renewal. Windows ends an app that takes
-/// more than five seconds to close as the computer shuts down.
-const RENEWAL_WAIT: Duration = Duration::from_secs(3);
-/// What makes a smaller copy of a cover from each provider's image server. Each answers only for
-/// the urls its own provider hands out, so at most one of them rewrites any url.
-const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
-    spotify::SpotifyProvider::thumbnail_at,
-    apple::AppleProvider::thumbnail_at,
-    youtube::YouTubeProvider::thumbnail_at,
-    tidal::TidalProvider::thumbnail_at,
-    deezer::DeezerProvider::thumbnail_at,
-    jellyfin::JellyfinProvider::thumbnail_at,
-    plex::PlexProvider::thumbnail_at,
-    subsonic::SubsonicProvider::thumbnail_at,
-];
+/// What makes a smaller copy of a cover from the server. It answers only for the urls its own
+/// provider hands out.
+const THUMBNAILS: [fn(&str, u32) -> Option<String>; 1] = [subsonic::SubsonicProvider::thumbnail_at];
 
 fn main() -> ExitCode {
     memory::tune();
@@ -69,16 +57,6 @@ fn main() -> ExitCode {
     agent::introduce(env!("CARGO_PKG_VERSION"));
     if let Some(code) = webview::probed() {
         exit(code);
-    }
-    // The Widevine host is this executable started again by the app. It must not claim the
-    // instance socket, write the app's log file or start a runtime or a window.
-    if let Some(module) = music::drm::hosted() {
-        logging::console();
-        if let Err(error) = music::drm::host(&module) {
-            log::error!("widevine: the cdm host failed: {error:#}");
-            exit(1);
-        }
-        return ExitCode::SUCCESS;
     }
     // A command for the running Sonora is sent and answered here, without a log file, a
     // runtime or a window. Older macOS adds a `-psn_` argument to a Finder launch.
@@ -145,20 +123,8 @@ fn main() -> ExitCode {
         }
 
         let database = storage::Database::standard();
-        let spotify = Arc::new(
-            spotify::SpotifyProvider::from_env()
-                .with_browser_confirmation(|| i18n::t!("login-browser-confirmed").to_string()),
-        );
         let providers: Vec<Arc<dyn music::MusicProvider>> = vec![
-            Arc::new(youtube::YouTubeProvider::new()),
-            spotify.clone(),
-            Arc::new(apple::AppleProvider::new()),
-            Arc::new(tidal::TidalProvider::new()),
-            Arc::new(deezer::DeezerProvider::new()),
-            Arc::new(jellyfin::JellyfinProvider::new()),
-            Arc::new(plex::PlexProvider::new()),
             Arc::new(subsonic::SubsonicProvider::new()),
-            Arc::new(soundcloud::SoundCloudProvider::new()),
         ];
         let local_provider: Arc<dyn music::MusicProvider> = Arc::new(local::LocalProvider::new(
             dirs::cache_dir()
@@ -171,10 +137,6 @@ fn main() -> ExitCode {
         let lyrics: Vec<Arc<dyn LyricsProvider>> = vec![
             Arc::new(local::LocalLyrics),
             Arc::new(subsonic::SubsonicLyrics::new()),
-            Arc::new(jellyfin::JellyfinLyrics::new()),
-            Arc::new(plex::PlexLyrics::new()),
-            Arc::new(spotify.lyrics()),
-            Arc::new(youtube::YouTubeLyrics::new()),
             Arc::new(lyric_sources::lrcred::LrcRed::new(lyrics_http.clone())),
             Arc::new(lyric_sources::unison::Unison::new(lyrics_http.clone())),
             Arc::new(lyric_sources::lrclib::LrcLib::new(lyrics_http.clone())),
@@ -182,14 +144,7 @@ fn main() -> ExitCode {
             Arc::new(lyric_sources::netease::NetEase::new(lyrics_http.clone())),
             Arc::new(lyric_sources::genius::Genius::new(lyrics_http)),
         ];
-        let runtime = io.handle();
         state::init(cx, io, database, providers, local_provider, lyrics);
-        // gpui gives quit handlers 200 ms, too short for a renewal, so this one blocks.
-        cx.on_app_quit(move |_| {
-            finish_renewals(&runtime);
-            std::future::ready(())
-        })
-        .detach();
         #[cfg(target_os = "windows")]
         state::install_rounded_window_hook(set_corner_preference, cx);
         #[cfg(target_os = "macos")]
@@ -360,15 +315,6 @@ fn destination(linked: &Linked) -> Option<Destination> {
     }
 }
 
-/// Blocks until Spotify's sign-in is safe on disk, for at most [`RENEWAL_WAIT`]. Exiting between
-/// Spotify sending a new refresh token and Sonora saving it signs the account out.
-fn finish_renewals(runtime: &tokio::runtime::Handle) {
-    let finished = runtime
-        .block_on(async { tokio::time::timeout(RENEWAL_WAIT, spotify::finish_renewals()).await });
-    if finished.is_err() {
-        log::warn!("sonora: quitting before spotify answered the sign-in renewal");
-    }
-}
 
 fn show_window(cx: &mut App) {
     match cx

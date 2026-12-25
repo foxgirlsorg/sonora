@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "core/crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -10,28 +10,26 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/sonorahq/sonora"
 
 [workspace.dependencies]
-# The crates every Sonora app shares, all at one revision of sonorahq/sonora-core. Move them together.
-agent = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-apple = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-archive = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-artwork = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-deezer = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-jellyfin = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-local = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-logic = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-lyrics = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-lyric-sources = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-music = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-plex = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-rooms = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-scrobble = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-soloist = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-soundcloud = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-spotify = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-storage = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-subsonic = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-tidal = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
-youtube = { git = "https://github.com/sonorahq/sonora-core", rev = "a73bf9f15e345b6f96c09fea7eb6379f40f67ff1" }
+# The shared crates, copied from sonorahq/sonora-core a73bf9f1 and kept in core/.
+agent = { path = "core/crates/agent" }
+archive = { path = "core/crates/archive" }
+artwork = { path = "core/crates/artwork" }
+local = { path = "core/crates/local" }
+logic = { path = "core/crates/logic" }
+lyrics = { path = "core/crates/lyrics" }
+lyric-sources = { path = "core/crates/lyric-sources" }
+music = { path = "core/crates/music" }
+rooms = { path = "core/crates/rooms" }
+scrobble = { path = "core/crates/scrobble" }
+soloist = { path = "core/crates/soloist" }
+storage = { path = "core/crates/storage" }
+subsonic = { path = "core/crates/subsonic" }
+
+engine = { path = "core/crates/engine" }
+
+sound = { path = "core/crates/sound" }
+
+widevine = { path = "core/crates/widevine" }
 
 cli = { path = "crates/cli" }
 embed = { path = "crates/embed" }
@@ -204,9 +202,69 @@ tokio = { version = "1.54", features = [
     "sync",
     "time",
 ] }
+aes = "0.9"
+ctr = "0.10"
+alsa = "0.11"
+ardftsrc = "0.5"
+blowfish = "0.10"
+cbc = "0.2"
+cc = "1"
+flate2 = "1"
+cpal = "0.18"
+deunicode = "1.6"
+gethostname = "1.1"
+http = "1.5"
+kakasi = "0.1"
+lofty = "0.26"
+md-5 = "0.11"
+mdns-sd = "0.22"
+pinyin = { version = "0.11", default-features = false, features = ["with_tone"] }
+objc2-core-audio = "0.3"
+ring = "0.17"
+roxmltree = "0.21"
+rodio = { version = "0.22", default-features = false, features = [
+    "playback",
+    "experimental",
+] }
+rtrb = "0.4"
+# Pinned exactly: a young crate, and the decoder every HE-AAC stream goes through.
+rusty_aac = { version = "=2.3.0", default-features = false }
+rustfft = "6.4"
+rustls-platform-verifier = "0.7"
+serde-saphyr = { version = "3.1", default-features = false, features = [
+    "deserialize",
+] }
+sha1 = "0.11"
+smallvec = { version = "1.16", features = ["union"] }
+# `id3v2` lets the probe skip an ID3v2 tag, so an MP3 whose cover art outgrows the 1 MiB
+# probe window still opens.
+symphonia = { version = "0.6.1", default-features = false, features = [
+    "aac",
+    "id3v2",
+    "mkv",
+    "ogg",
+    "isomp4",
+] }
+# The decoder rodio's `symphonia-libopus` feature brings, named so `sound::opus` can wrap it.
+symphonia-adapter-libopus = "0.3"
+unicode-normalization = "0.1"
+percent-encoding = "2.3"
+prost = "0.14"
+pulseaudio = "0.3.2"
+# Without a provider of its own, so reqwest stops compiling aws-lc-rs beside the ring every client
+# uses. The fork's sonora branch adds the feature, which upstream PR #12 (branch tls-features)
+# proposes, several music folders per request and the cover art of radio stations
+# (sonorahq/opensubsonic-rs, branch sonora).
+opensubsonic = { version = "0.7", default-features = false, features = ["rustls-no-provider"] }
+tokio-rustls = { version = "0.26", default-features = false, features = [
+    "ring",
+    "tls12",
+] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = [
+    "connect",
+    "rustls-tls-native-roots",
+] }
 
-# A patch table reaches only the workspace it is written in, so this repeats the one in
-# sonora-core. Copy it again whenever the revision above moves.
 [patch.crates-io]
 # Symphonia 0.6.1 plus a fix that decodes the 33-bit side channel of 32-bit stereo FLAC. Every
 # Symphonia crate comes from the fork, so the codec traits rodio and Sonora share stay one type.
