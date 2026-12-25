@@ -20,7 +20,6 @@ mod history;
 mod home;
 mod library;
 mod links;
-mod listening;
 mod logging;
 mod lyrics;
 mod mosaic;
@@ -79,7 +78,6 @@ pub use history::{History, HistoryState};
 pub use home::Home;
 pub use library::{Addition, CoverEdit, Leaving, Library, LibraryEvent, cover_problem};
 pub use links::{Links, Opened};
-pub use listening::Listening;
 pub use logging::log_file;
 pub use logic::downloads::{Progress, Subject};
 pub use logic::library::{LibraryPart, LibraryState, Problem, Ready, Shelf};
@@ -115,8 +113,6 @@ pub use releases::{Releases, ReleasesState};
 pub use remote::{Remote, attach as attach_remote};
 pub use reposts::Reposts;
 pub use requirements::{Requirement, Requirements};
-pub use rooms::room::{CODE_LENGTH as SESSION_CODE_LENGTH, Held, Room};
-pub use rooms::wire::Member as RoomMember;
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{Picked, Search};
@@ -314,7 +310,6 @@ pub struct Sonora {
     pub equalizer: Entity<Equalizer>,
     pub library: Entity<Library>,
     pub links: Entity<Links>,
-    pub listening: Entity<Listening>,
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
@@ -521,16 +516,6 @@ pub fn init(
         )
     });
     playback.update(cx, |playback, cx| playback.follow(&devices, &network, cx));
-    let listening = cx.new(|cx| {
-        Listening::new(
-            playback.clone(),
-            queue.clone(),
-            session.clone(),
-            settings.clone(),
-            io.clone(),
-            cx,
-        )
-    });
     // Soloist is the account's device on this computer while it plays, so the app only observes
     // the others then, and the track moves to whichever engine plays now.
     cx.subscribe(&soloist, {
@@ -572,7 +557,6 @@ pub fn init(
         equalizer,
         library,
         links,
-        listening,
         history,
         lyrics,
         network,

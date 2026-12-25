@@ -27,7 +27,6 @@ moka.workspace = true
 music.workspace = true
 notify.workspace = true
 reqwest.workspace = true
-rooms.workspace = true
 rusqlite.workspace = true
 scrobble.workspace = true
 serde.workspace = true

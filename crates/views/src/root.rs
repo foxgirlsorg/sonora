@@ -23,7 +23,7 @@ use ui::{
 };
 
 use crate::chrome::{
-    Busy, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite, TitleBar,
+    Busy, JamCode, JamInvite, JamJoin, PlayerBar, ThemeInvite, TitleBar,
     TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
 };
 use crate::screens::customize::{self, CustomizeView};
@@ -112,8 +112,6 @@ struct Dialogs {
     soloist: Entity<SoloistSetup>,
     jam_join: Entity<JamJoin>,
     jam_code: Entity<JamCode>,
-    session_join: Entity<SessionJoin>,
-    session_code: Entity<SessionCode>,
 }
 
 impl Dialogs {
@@ -128,8 +126,6 @@ impl Dialogs {
             soloist: cx.new(SoloistSetup::new),
             jam_join: cx.new(JamJoin::new),
             jam_code: cx.new(JamCode::new),
-            session_join: cx.new(SessionJoin::new),
-            session_code: cx.new(SessionCode::new),
         }
     }
 
@@ -145,8 +141,6 @@ impl Dialogs {
             overlays.mount(&self.soloist, window, cx),
             overlays.mount(&self.jam_join, window, cx),
             overlays.mount(&self.jam_code, window, cx),
-            overlays.mount(&self.session_join, window, cx),
-            overlays.mount(&self.session_code, window, cx),
         ]
         .into_iter()
         .flatten()

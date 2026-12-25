@@ -236,9 +236,6 @@ impl FullscreenView {
         // Another device steering playback, a Jam and its members, and the Sessions button.
         let devices = Sonora::global(cx).devices.clone();
         cx.observe(&devices, |this, _, cx| this.redraw(cx)).detach();
-        let listening = Sonora::global(cx).listening.clone();
-        cx.observe(&listening, |this, _, cx| this.redraw(cx))
-            .detach();
         // Shuffle, repeat and who queued the playing song.
         cx.observe(&queue, |this, _, cx| this.redraw(cx)).detach();
         // The track menu over the title shows download progress and pins.
@@ -1127,9 +1124,7 @@ impl FullscreenView {
         let text = theme.text(Text::Tiny);
         let playback = self.playback.read(cx);
         let streaming = playback.shown_listen_mode(cx).live();
-        // a Session holding playback for a song this service lacks seeks nowhere either
-        let held = Sonora::global(cx).listening.read(cx).held().is_some();
-        let seekable = playback.has_shown_track(cx) && !streaming && !held;
+        let seekable = playback.has_shown_track(cx) && !streaming;
         let (elapsed, total) = playback.shown_time(cx);
         let time_left = self.settings.read(cx).player_bar_time_left();
         let time = SeekTime::of(elapsed, total, self.pending, streaming, time_left);

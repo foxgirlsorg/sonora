@@ -156,8 +156,6 @@ enum Slot {
     SpotifyConnectName,
     SpotifyConnectCustom,
     SessionsButton,
-    SessionsOfficial,
-    SessionsServer,
     /// The Discord status drawn as Discord shows it, changed by clicking its parts.
     Discord,
     /// The status's choices the card cannot show, as chips under it.
@@ -325,8 +323,6 @@ pub struct SettingsView {
     scrobble_second: Entity<Input>,
     /// The field for the custom name Sonora goes by in Spotify's device list.
     connect_name: Entity<Input>,
-    /// The address of the listener's own Sonora Sessions server.
-    sessions_server: Entity<Input>,
     /// The address of the listener's own cover server for the Discord status.
     cover_server: Entity<Input>,
     /// The service whose link dialog is open, by slug, and what the dialog asks for.
@@ -492,24 +488,6 @@ impl SettingsView {
         })
         .detach();
 
-        let sessions_server =
-            cx.new(|cx| Input::new("settings-sessions-server-hint", cx).compact());
-        let typed = settings.read(cx).sessions_server().to_owned();
-        sessions_server.update(cx, |input, cx| input.set_text(typed, cx));
-        // the Save button stands held while the server it saves is checked, and the field wears a
-        // red border from a save that was turned down until one goes through
-        let listening = Sonora::global(cx).listening.clone();
-        cx.observe(&listening, |this: &mut Self, listening, cx| {
-            let rejected = listening.read(cx).rejected();
-            this.sessions_server
-                .update(cx, |input, cx| input.set_invalid(rejected, cx));
-            cx.notify();
-        })
-        .detach();
-        // what is typed is kept only once the Save button finds its server answers
-        cx.observe(&sessions_server, |_, _, cx| cx.notify())
-            .detach();
-
         let cover_server =
             cx.new(|cx| Input::new("settings-discord-cover-server-hint", cx).compact());
         let typed = settings.read(cx).discord_cover_server().to_owned();
@@ -580,7 +558,6 @@ impl SettingsView {
             scrobble_first: cx.new(|cx| Input::new("common-api-key", cx)),
             scrobble_second: cx.new(|cx| Input::new("settings-scrobble-secret", cx)),
             connect_name,
-            sessions_server,
             cover_server,
             scrobble_prompt: None,
             languages,
@@ -1317,8 +1294,6 @@ impl SettingsView {
                 t!("settings-spotify-connect-custom-detail"),
             ),
             Slot::SessionsButton => (t!("settings-sessions-button"), SharedString::default()),
-            Slot::SessionsOfficial => (t!("settings-sessions-official"), SharedString::default()),
-            Slot::SessionsServer => (t!("common-server-address"), SharedString::default()),
             Slot::Discord => (
                 t!("settings-discord"),
                 [
@@ -1471,8 +1446,6 @@ impl SettingsView {
             Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),
             Slot::SpotifyConnectCustom => self.spotify_connect_custom_row(cx),
             Slot::SessionsButton => self.sessions_button_row(cx),
-            Slot::SessionsOfficial => self.sessions_official_row(cx),
-            Slot::SessionsServer => self.sessions_server_row(cx),
             Slot::Discord => self.discord_card(window, cx),
             Slot::DiscordOptions => self.discord_options(cx),
             Slot::DiscordCoverOfficial => self.discord_cover_official_row(cx),

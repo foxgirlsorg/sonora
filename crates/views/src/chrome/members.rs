@@ -1,6 +1,5 @@
-//! The Members panel of the right sidebar: who is in the Sonora Session or Spotify Jam the
-//! listener is in, with the session's code and the way out of it. `state::Listening` and
-//! `state::Devices` answer everything, and this only draws it.
+//! The Members panel of the right sidebar: who is in the listening session, with the way out of
+//! it. `state::Devices` answers everything, and this only draws it.
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -10,10 +9,10 @@ use gpui::{Context, Entity, Pixels, Render, SharedString, Window, div, px, svg};
 use i18n::t;
 use music::Contributor;
 use music::connect::JamMember;
-use state::{Devices, Listening, Sonora};
+use state::{Devices, Sonora};
 use ui::{ActiveTheme as _, Button, Glowing as _, Label, Text, snapped};
 
-use crate::chrome::{jam, session};
+use crate::chrome::jam;
 
 /// How many faces the summary shows before it counts the rest.
 const FACES: usize = 6;
@@ -22,54 +21,32 @@ const FACES: usize = 6;
 const PICK_RING: Pixels = px(1.5);
 const PICK_GAP: Pixels = px(1.5);
 
-/// What the panel lists: a Sonora Session first, since the two never play together, or else a
-/// Jam on a provider with a device network the listener keeps on.
-enum Gathering {
-    Session {
-        code: String,
-        hosting: bool,
-        reconnecting: bool,
-    },
-    Jam {
-        owner: bool,
-        link: Option<String>,
-    },
+/// The session the panel lists, on a server with a device network the listener keeps on.
+struct Gathering {
+    owner: bool,
+    link: Option<String>,
 }
 
 pub(crate) struct Members {
-    listening: Entity<Listening>,
     devices: Entity<Devices>,
 }
 
 impl Members {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let listening = Sonora::global(cx).listening.clone();
         let devices = Sonora::global(cx).devices.clone();
-        cx.observe(&listening, |_, _, cx| cx.notify()).detach();
         cx.observe(&devices, |_, _, cx| cx.notify()).detach();
         // the face of whoever queued the song playing now is ringed, so a new song redraws
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
-        Self { listening, devices }
+        Self { devices }
     }
 
-    /// The gathering the listener is in and the people in it, the host first.
+    /// The session the listener is in and the people in it, the host first.
     fn gathering(&self, cx: &gpui::App) -> Option<(Gathering, Vec<JamMember>)> {
-        let listening = self.listening.read(cx);
-        if let Some(room) = listening.room() {
-            return Some((
-                Gathering::Session {
-                    code: room.code.clone(),
-                    hosting: room.hosting(),
-                    reconnecting: listening.reconnecting(),
-                },
-                session::people(room),
-            ));
-        }
         let devices = self.devices.read(cx);
         let jam = devices.jam().filter(|_| devices.available())?;
         Some((
-            Gathering::Jam {
+            Gathering {
                 owner: jam.owner,
                 link: jam.link.clone(),
             },
@@ -77,52 +54,29 @@ impl Members {
         ))
     }
 
-    /// The buttons under the faces: the session's code to copy and the way out, or the Jam's.
+    /// The buttons under the faces: the session's code to copy and the way out.
     fn actions(&self, gathering: Gathering) -> Vec<Button> {
         let action = |id, icon, label| Button::new(id).ghost().small().icon(icon).label(label);
-        match gathering {
-            Gathering::Session { code, hosting, .. } => {
-                let listening = self.listening.clone();
-                vec![
-                    // the code itself stays off screen, where anyone looking could read it
-                    action("members-code", "icons/copy.svg", t!("devices-session-copy"))
-                        .on_click(move |_, _, cx| session::copy_code(&code, cx)),
-                    action(
-                        "members-leave",
-                        "icons/log-out.svg",
-                        match hosting {
-                            true => t!("devices-session-end"),
-                            false => t!("devices-session-leave"),
-                        },
-                    )
-                    .on_click(move |_, _, cx| {
-                        listening.update(cx, |listening, cx| listening.leave(cx))
-                    }),
-                ]
-            }
-            Gathering::Jam { owner, link } => {
-                let devices = self.devices.clone();
-                let mut actions = Vec::new();
-                if let Some(link) = link {
-                    actions.push(
-                        action("members-jam-copy", "icons/copy.svg", t!("devices-jam-copy"))
-                            .on_click(move |_, _, cx| jam::copy_link(&link, cx)),
-                    );
-                }
-                actions.push(
-                    action(
-                        "members-jam-leave",
-                        "icons/log-out.svg",
-                        match owner {
-                            true => t!("devices-jam-end"),
-                            false => t!("devices-jam-leave"),
-                        },
-                    )
-                    .on_click(move |_, _, cx| devices.update(cx, |devices, cx| devices.leave(cx))),
-                );
-                actions
-            }
+        let devices = self.devices.clone();
+        let mut actions = Vec::new();
+        if let Some(link) = gathering.link {
+            actions.push(
+                action("members-jam-copy", "icons/copy.svg", t!("devices-jam-copy"))
+                    .on_click(move |_, _, cx| jam::copy_link(&link, cx)),
+            );
         }
+        actions.push(
+            action(
+                "members-jam-leave",
+                "icons/log-out.svg",
+                match gathering.owner {
+                    true => t!("devices-jam-end"),
+                    false => t!("devices-jam-leave"),
+                },
+            )
+            .on_click(move |_, _, cx| devices.update(cx, |devices, cx| devices.leave(cx))),
+        );
+        actions
     }
 }
 
@@ -159,29 +113,14 @@ impl Render for Members {
         };
 
         let count = people.len();
-        let status = match &gathering {
-            Gathering::Session {
-                reconnecting: true, ..
-            } => t!("devices-session-reconnecting"),
-            Gathering::Session { .. } => t!("devices-session-people", count = count),
-            Gathering::Jam { .. } => t!("devices-jam-people", count = count),
-        };
-        // whoever started the session or the Jam may send anyone else out of it
-        let removable = matches!(
-            gathering,
-            Gathering::Session { hosting: true, .. }
-        );
-        let session = matches!(gathering, Gathering::Session { .. });
+        let status = t!("devices-jam-people", count = count);
         let actions = self.actions(gathering);
 
-        let devices = self.devices.clone();
-        let listening = self.listening.clone();
         let picker = picked_by(cx).map(|added| added.id.clone());
         let ring = snapped(PICK_RING, window);
         let ring_gap = snapped(PICK_GAP, window);
         let rows = people.iter().enumerate().map(|(index, member)| {
             let picked = picker.as_deref() == Some(member.id.as_str());
-            let id = member.id.clone();
             // the listener reads as "You", the way the list in a Jam names them
             let shown: SharedString = match member.you {
                 true => t!("devices-jam-you"),
@@ -203,8 +142,6 @@ impl Render for Members {
                 }
                 None => shown.clone(),
             };
-            let devices = devices.clone();
-            let listening = listening.clone();
             div()
                 .id(SharedString::from(format!("member-{}", member.id)))
                 .role(Role::ListItem)
@@ -265,18 +202,6 @@ impl Render for Members {
                         t!("devices-jam-host"),
                         &theme,
                     ))
-                })
-                .when(removable && !member.host && !member.you, |this| {
-                    this.child(
-                        Button::new(("member-remove", index))
-                            .small()
-                            .name(t!("devices-jam-remove-member", name = jam::name(member)))
-                            .label(t!("devices-jam-remove"))
-                            .on_click(move |_, _, cx| match session {
-                                true => listening.read(cx).kick(&id),
-                                false => devices.read(cx).kick(&id),
-                            }),
-                    )
                 })
                 .glowed(theme.secondary_hover)
         });
@@ -344,13 +269,9 @@ impl Render for Members {
     }
 }
 
-/// The people in the Sonora Session or Jam the listener is in, the host first, or none.
+/// The people in the session the listener is in, the host first, or none.
 pub(crate) fn gathered(cx: &gpui::App) -> Vec<JamMember> {
-    let sonora = Sonora::global(cx);
-    if let Some(room) = sonora.listening.read(cx).room() {
-        return session::people(room);
-    }
-    let devices = sonora.devices.read(cx);
+    let devices = Sonora::global(cx).devices.read(cx);
     devices
         .jam()
         .filter(|_| devices.available())
@@ -359,7 +280,7 @@ pub(crate) fn gathered(cx: &gpui::App) -> Vec<JamMember> {
 }
 
 /// Who queued the song playing now, while the listener shares playback with someone else in a
-/// Sonora Session or a Jam. Alone, the song is always the listener's own and names nobody.
+/// session. Alone, the song is always the listener's own and names nobody.
 pub(crate) fn picked_by(cx: &gpui::App) -> Option<Arc<Contributor>> {
     if gathered(cx).len() < 2 {
         return None;

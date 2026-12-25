@@ -444,7 +444,6 @@ struct Values {
     subsonic: Subsonic,
     lyrics: Lyrics,
     spotify: Spotify,
-    sessions: Sessions,
     discord: Discord,
     scrobbling: Scrobbling,
     /// What every slot of the title bar, the sidebar and the player bar holds, once the
@@ -717,16 +716,6 @@ struct Spotify {
     connect: bool,
     connect_name: ConnectName,
     connect_custom_name: String,
-}
-
-/// The `[sessions]` table: sonora Sessions.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-struct Sessions {
-    /// Whether Sonora Sessions go through the official server rather than `server`.
-    official: bool,
-    /// The WebSocket address of the Sonora Sessions server to use instead of the official one.
-    server: String,
 }
 
 /// The `[discord]` table: the Discord status.
@@ -1102,15 +1091,6 @@ impl Default for Spotify {
             connect: true,
             connect_name: ConnectName::Both,
             connect_custom_name: String::new(),
-        }
-    }
-}
-
-impl Default for Sessions {
-    fn default() -> Self {
-        Self {
-            official: true,
-            server: String::new(),
         }
     }
 }
@@ -1637,16 +1617,6 @@ impl AppSettings {
             Some(stored) => Panels::read(stored),
             None => Panels::default(),
         }
-    }
-
-    /// Whether Sonora Sessions go through the official server.
-    pub fn sessions_official(&self) -> bool {
-        self.values.sessions.official
-    }
-
-    /// The address of the server to use instead of the official one, as typed.
-    pub fn sessions_server(&self) -> &str {
-        &self.values.sessions.server
     }
 
     /// Whether the playing track is published to a local Discord client.
@@ -2452,19 +2422,6 @@ impl AppSettings {
     /// Puts the bars back the way a first run has them.
     pub fn reset_panels(&mut self, cx: &mut Context<Self>) {
         self.values.panels = None;
-        self.schedule_save(cx);
-    }
-
-    pub fn set_sessions_official(&mut self, official: bool, cx: &mut Context<Self>) {
-        self.values.sessions.official = official;
-        self.schedule_save(cx);
-    }
-
-    pub fn set_sessions_server(&mut self, server: String, cx: &mut Context<Self>) {
-        if self.values.sessions.server == server {
-            return;
-        }
-        self.values.sessions.server = server;
         self.schedule_save(cx);
     }
 

@@ -2,7 +2,7 @@ use gpui::accesskit::Toggled;
 use gpui::prelude::*;
 use gpui::{App, Entity, SharedString, Window, div};
 use i18n::t;
-use state::{Held, ListenMode, Playback, Repeat, Shuffle, Sonora};
+use state::{ListenMode, Playback, Repeat, Shuffle, Sonora};
 use ui::{ActiveTheme as _, Button, Side};
 
 use crate::shared::ambient;
@@ -101,53 +101,20 @@ impl Transport {
     }
 }
 
-/// Why the transport is off while a Session waits for a song that cannot play here, and whether
-/// moving to another song waits too. Only the listener hosting the Session can move it off such
-/// a song, so for everyone else the whole transport holds.
-pub(crate) struct Waiting {
-    said: SharedString,
-    moving_on: bool,
-}
-
 impl RenderOnce for Transport {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let (playback, big) = (&self.playback, self.big);
         let frosted = big && ambient::shown(cx);
-        let waiting = waiting(cx);
 
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(shuffle(playback, frosted, cx))
-            .child(previous(playback, frosted, waiting.as_ref(), cx))
-            .child(toggle(playback, big, frosted, waiting.as_ref(), cx))
-            .child(next(playback, frosted, waiting.as_ref(), cx))
+            .child(previous(playback, frosted, cx))
+            .child(toggle(playback, big, frosted, cx))
+            .child(next(playback, frosted, cx))
             .child(repeat(playback, frosted, cx))
-    }
-}
-
-/// What the Session is waiting for, when playback here is held for a song it plays and this
-/// service does not have.
-pub(crate) fn waiting(cx: &App) -> Option<Waiting> {
-    let listening = Sonora::global(cx).listening.read(cx);
-    let (song, held) = listening.held()?;
-    let name = song.as_ref();
-    Some(Waiting {
-        said: match held {
-            Held::Looking => t!("player-session-looking", name = name),
-            Held::MovingOn => t!("player-session-held", name = name),
-        },
-        moving_on: listening.held_from_moving_on(),
-    })
-}
-
-/// Turns a button off with what the Session waits for on hover, when `holds` says this one
-/// waits too.
-fn waited(button: Button, waiting: Option<&Waiting>, holds: bool) -> Button {
-    match waiting.filter(|_| holds) {
-        Some(waiting) => button.disabled(true).reason(waiting.said.clone()),
-        None => button,
     }
 }
 
@@ -155,7 +122,6 @@ pub(crate) fn toggle(
     playback: &Entity<Playback>,
     big: bool,
     frosted: bool,
-    waiting: Option<&Waiting>,
     cx: &App,
 ) -> Button {
     let held = playback.read(cx);
@@ -175,7 +141,7 @@ pub(crate) fn toggle(
     };
 
     // One id for both states, so the button keeps its press and swaps one icon for the other.
-    let button = Button::new("play-pause")
+    Button::new("play-pause")
         .ghost()
         .when(frosted, Button::frosted)
         .when(!big, Button::small)
@@ -184,10 +150,7 @@ pub(crate) fn toggle(
         .disabled(idle)
         .on_click(move |_, _, cx| {
             playback.update(cx, |playback, cx| playback.toggle_play(cx));
-        });
-    // play and pause are held for every member, the host included: the Session stays on the
-    // song, and nothing here would be heard by anyone else
-    waited(button, waiting, true)
+        })
 }
 
 fn shuffle(playback: &Entity<Playback>, frosted: bool, cx: &App) -> Button {
@@ -257,7 +220,6 @@ fn repeat(playback: &Entity<Playback>, frosted: bool, cx: &App) -> Button {
 pub(crate) fn previous(
     playback: &Entity<Playback>,
     frosted: bool,
-    waiting: Option<&Waiting>,
     cx: &App,
 ) -> Button {
     let queue = playback.read(cx).shown_queue(cx);
@@ -270,7 +232,7 @@ pub(crate) fn previous(
     };
     let playback = playback.clone();
 
-    let button = Button::new("previous")
+    Button::new("previous")
         .ghost()
         .when(frosted, Button::frosted)
         .small()
@@ -283,21 +245,19 @@ pub(crate) fn previous(
         .disabled(!enabled)
         .on_click(move |_, _, cx| {
             playback.update(cx, |playback, cx| playback.previous(cx));
-        });
-    waited(button, waiting, waiting.is_some_and(|held| held.moving_on))
+        })
 }
 
 pub(crate) fn next(
     playback: &Entity<Playback>,
     frosted: bool,
-    waiting: Option<&Waiting>,
     cx: &App,
 ) -> Button {
     let enabled = playback.read(cx).can_next(cx);
     let live = playback.read(cx).shown_listen_mode(cx).live();
     let playback = playback.clone();
 
-    let button = Button::new("next")
+    Button::new("next")
         .ghost()
         .when(frosted, Button::frosted)
         .small()
@@ -310,6 +270,5 @@ pub(crate) fn next(
         .disabled(!enabled)
         .on_click(move |_, _, cx| {
             playback.update(cx, |playback, cx| playback.next(cx));
-        });
-    waited(button, waiting, waiting.is_some_and(|held| held.moving_on))
+        })
 }

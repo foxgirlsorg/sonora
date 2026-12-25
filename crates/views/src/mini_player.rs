@@ -84,7 +84,6 @@ impl MiniPlayer {
         let cover = sonora.cover.clone();
         let settings = sonora.settings.clone();
         let devices = sonora.devices.clone();
-        let listening = sonora.listening.clone();
         let library = sonora.library.clone();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
         cx.observe(&queue, |_, _, cx| cx.notify()).detach();
@@ -96,8 +95,6 @@ impl MiniPlayer {
         })
         .detach();
         cx.observe(&devices, |this, _, cx| this.follow_dialogs(cx))
-            .detach();
-        cx.observe(&listening, |this, _, cx| this.follow_dialogs(cx))
             .detach();
         // The heart follows the library.
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
@@ -180,11 +177,7 @@ impl MiniPlayer {
     fn dialog_asked(&self, cx: &App) -> bool {
         let sonora = Sonora::global(cx);
         let devices = sonora.devices.read(cx);
-        let listening = sonora.listening.read(cx);
-        devices.code_shown()
-            || devices.join_shown()
-            || listening.code_shown()
-            || listening.join_shown()
+        devices.code_shown() || devices.join_shown()
     }
 
     /// Brings the main window back once the Sessions menu asks for a dialog, since only the main

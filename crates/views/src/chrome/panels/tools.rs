@@ -465,7 +465,7 @@ impl Tool for Sessions {
 
     fn present(&self, _window: &Window, cx: &App) -> bool {
         let sonora = Sonora::global(cx);
-        sonora.devices.read(cx).available() || sonora.listening.read(cx).available(cx)
+        sonora.devices.read(cx).available()
     }
 
     fn follows_fullscreen(&self) -> bool {
@@ -476,10 +476,7 @@ impl Tool for Sessions {
         let sonora = Sonora::global(cx);
         let devices = sonora.devices.read(cx);
         let connect = devices.available();
-        Some(
-            sonora.listening.read(cx).room().is_some()
-                || (connect && (devices.jam().is_some() || devices.away().is_some())),
-        )
+        Some(connect && (devices.jam().is_some() || devices.away().is_some()))
     }
 
     fn selects(&self) -> bool {

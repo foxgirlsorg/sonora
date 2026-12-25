@@ -19,7 +19,6 @@ logic = { path = "core/crates/logic" }
 lyrics = { path = "core/crates/lyrics" }
 lyric-sources = { path = "core/crates/lyric-sources" }
 music = { path = "core/crates/music" }
-rooms = { path = "core/crates/rooms" }
 scrobble = { path = "core/crates/scrobble" }
 soloist = { path = "core/crates/soloist" }
 storage = { path = "core/crates/storage" }

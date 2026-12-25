@@ -182,15 +182,13 @@ impl PlayerBar {
         cx.observe(&router::trail(cx), |_, _, cx| cx.notify())
             .detach();
         let sonora = Sonora::global(cx);
-        let (stations, session, listening, comments) = (
+        let (stations, session, comments) = (
             sonora.radio_stations.clone(),
             sonora.session.clone(),
-            sonora.listening.clone(),
             sonora.comments.clone(),
         );
         cx.observe(&stations, |_, _, cx| cx.notify()).detach();
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        cx.observe(&listening, |_, _, cx| cx.notify()).detach();
         cx.observe(&comments, |_, _, cx| cx.notify()).detach();
 
         let me = cx.entity_id();
@@ -755,8 +753,7 @@ impl PlayerBar {
     /// Whether the bar shows its Sessions picker.
     fn picker_shown(cx: &App) -> bool {
         Sonora::global(cx).settings.read(cx).sessions_button()
-            && (Sonora::global(cx).devices.read(cx).available()
-                || Sonora::global(cx).listening.read(cx).available(cx))
+            && Sonora::global(cx).devices.read(cx).available()
     }
 
     /// The tools for a view below `Room::Wide` that copies the bar's layout: `sessions` where the
