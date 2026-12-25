@@ -14,7 +14,7 @@ use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
+    AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Session,
     SessionState, Sleep, Soloist, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
@@ -44,7 +44,6 @@ mod playback;
 mod player_bar;
 mod preview;
 mod rows;
-mod scrobbling;
 mod sessions;
 mod sound;
 mod stations;
@@ -163,9 +162,6 @@ enum Slot {
     DiscordCoverOfficial,
     /// The listener's own cover server, used while the official one is off.
     DiscordCoverServer,
-    /// Every scrobbling service, as cards.
-    Scrobbles,
-    ScrobbleProvider,
     /// The shortcut at this place in `input::shortcuts`.
     Keybind(usize),
     KeybindsReset,
@@ -318,15 +314,10 @@ pub struct SettingsView {
     editing_credentials: bool,
     secret: Entity<Input>,
     manual_secret: Option<(&'static str, &'static str)>,
-    scrobbling: Entity<Scrobbling>,
-    scrobble_first: Entity<Input>,
-    scrobble_second: Entity<Input>,
     /// The field for the custom name Sonora goes by in Spotify's device list.
     connect_name: Entity<Input>,
     /// The address of the listener's own cover server for the Discord status.
     cover_server: Entity<Input>,
-    /// The service whose link dialog is open, by slug, and what the dialog asks for.
-    scrobble_prompt: Option<(&'static str, scrobble::Link)>,
     /// The provider whose sign-in choice is up, by slug and name.
     sign_in_for: Option<(&'static str, &'static str)>,
     /// Holds the key focus while a dialog is up, so escape reaches the page and closes it,
@@ -388,7 +379,6 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = Sonora::global(cx).settings.clone();
-        let scrobbling = Sonora::global(cx).scrobbling.clone();
         let drm = Sonora::global(cx).drm.clone();
         let equalizer = Sonora::global(cx).equalizer.clone();
         let outputs = Sonora::global(cx).outputs.clone();
@@ -416,8 +406,6 @@ impl SettingsView {
             this.remeasure(cx);
         })
         .detach();
-        cx.observe(&scrobbling, |this, _, cx| this.remeasure(cx))
-            .detach();
         cx.observe(&settings, |this, _, cx| {
             this.show_filter_shortcut(cx);
             this.remeasure(cx);
@@ -554,12 +542,8 @@ impl SettingsView {
             selected_libraries,
             library_draft: Vec::new(),
             library_account: None,
-            scrobbling,
-            scrobble_first: cx.new(|cx| Input::new("common-api-key", cx)),
-            scrobble_second: cx.new(|cx| Input::new("settings-scrobble-secret", cx)),
             connect_name,
             cover_server,
-            scrobble_prompt: None,
             languages,
             typefaces,
             typeface_faced: RefCell::new(HashSet::new()),
@@ -868,7 +852,6 @@ impl SettingsView {
             SettingsPage::Sound => self.sound_groups(cx),
             SettingsPage::Storage => self.storage_groups(cx),
             SettingsPage::Discord => self.discord_groups(cx),
-            SettingsPage::Scrobbling => self.scrobbling_groups(cx),
             SettingsPage::General => self.general_groups(),
             SettingsPage::About => self.about_groups(),
             SettingsPage::Keybinds => self.keybinds_groups(),
@@ -1336,8 +1319,6 @@ impl SettingsView {
                 SharedString::default(),
             ),
             Slot::DiscordCoverServer => (t!("common-server-address"), SharedString::default()),
-            Slot::Scrobbles => self.scrobbles_meta(cx),
-            Slot::ScrobbleProvider => self.scrobble_provider_meta(cx)?,
             Slot::Keybind(index) => self.keybind_meta(index, cx)?,
             Slot::KeybindsReset => (t!("keybinds-reset-all"), SharedString::default()),
             Slot::Version => (t!("settings-version"), t!("settings-version-detail")),
@@ -1450,8 +1431,6 @@ impl SettingsView {
             Slot::DiscordOptions => self.discord_options(cx),
             Slot::DiscordCoverOfficial => self.discord_cover_official_row(cx),
             Slot::DiscordCoverServer => self.discord_cover_server_row(cx),
-            Slot::Scrobbles => div().into_any_element(),
-            Slot::ScrobbleProvider => self.scrobble_provider_row(cx),
             Slot::Keybind(index) => self.keybind_row(index, cx),
             Slot::KeybindsReset => self.keybinds_reset_row(cx),
             Slot::Version => self.version_row(window, cx),
@@ -1469,7 +1448,6 @@ impl SettingsView {
     fn cards(&self, slot: Slot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match slot {
             Slot::Accounts => self.accounts_cards(window, cx),
-            Slot::Scrobbles => self.scrobble_cards(window, cx),
             Slot::Theme => self.theme_cards(cx),
             Slot::Icons => self.icon_cards(window, cx),
             Slot::Corners => self.corner_cards(window, cx),
@@ -1981,7 +1959,6 @@ impl Render for SettingsView {
         let theme_delete = self.theme_delete_modal(cx);
         let dialog = taken
             || sign_in_for.is_some()
-            || self.scrobble_prompt.is_some()
             || theme_delete.is_some()
             || self.library_picker;
         match (dialog, self.grabbed) {
@@ -2046,9 +2023,6 @@ impl Render for SettingsView {
             })
             .when(self.credentials_for.is_some(), |this| {
                 this.child(self.credentials_prompt(cx).into_any_element())
-            })
-            .when_some(self.scrobble_prompt, |this, (service, link)| {
-                this.child(self.scrobble_modal(service, link, cx).into_any_element())
             })
             .when_some(sign_in_for, |this, (slug, provider)| {
                 this.child(self.sign_in_prompt(slug, provider, cx).into_any_element())

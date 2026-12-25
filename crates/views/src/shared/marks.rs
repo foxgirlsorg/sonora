@@ -15,13 +15,6 @@ const PLEX: u32 = 0xe5a00d;
 const SOUNDCLOUD: u32 = 0xff5500;
 /// Tidal's mark has no colour of its own, so a disc under it takes Tidal's black.
 const TIDAL_DISC: u32 = 0x000000;
-/// The brand colours of the scrobbling services' marks. ListenBrainz's mark is navy and orange
-/// and Libre.fm's orange with a red dot, so each takes the colour that holds on a dark page.
-const LASTFM: u32 = 0xd51007;
-const LIBREFM: u32 = 0xf57900;
-const LISTENBRAINZ: u32 = 0xeb743b;
-const MALOJA: u32 = 0xdec329;
-const TEALFM: u32 = 0x14b8a6;
 
 /// A streaming provider as its mark draws it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,17 +29,6 @@ pub(crate) enum ProviderMark {
     Jellyfin,
     SoundCloud,
     /// A provider without a mark of its own, local files among them.
-    Other,
-}
-
-/// A scrobbling service as its mark draws it, as `assets/icons/common/LICENSE` credits them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScrobblerMark {
-    LastFm,
-    LibreFm,
-    ListenBrainz,
-    Maloja,
-    TealFm,
     Other,
 }
 
@@ -113,43 +95,6 @@ impl ProviderMark {
         match self {
             Self::Subsonic => Some(t!("login-subsonic-hint")),
             _ => None,
-        }
-    }
-}
-
-impl ScrobblerMark {
-    /// The mark of the scrobbling service `id`.
-    pub(crate) fn of(id: &str) -> Self {
-        match id {
-            "lastfm" => Self::LastFm,
-            "librefm" => Self::LibreFm,
-            "listenbrainz" => Self::ListenBrainz,
-            "maloja" => Self::Maloja,
-            "tealfm" => Self::TealFm,
-            _ => Self::Other,
-        }
-    }
-
-    pub(crate) fn logo(self) -> &'static str {
-        match self {
-            Self::LastFm => "icons/lastfm.svg",
-            Self::LibreFm => "icons/librefm.svg",
-            Self::ListenBrainz => "icons/listenbrainz.svg",
-            Self::Maloja => "icons/maloja.svg",
-            Self::TealFm => "icons/tealfm.svg",
-            Self::Other => "icons/music.svg",
-        }
-    }
-
-    /// The brand colour of the mark, or the accent for a service without one.
-    pub(crate) fn brand(self, cx: &App) -> Hsla {
-        match self {
-            Self::LastFm => rgb(LASTFM).into(),
-            Self::LibreFm => rgb(LIBREFM).into(),
-            Self::ListenBrainz => rgb(LISTENBRAINZ).into(),
-            Self::Maloja => rgb(MALOJA).into(),
-            Self::TealFm => rgb(TEALFM).into(),
-            Self::Other => cx.theme().primary,
         }
     }
 }

@@ -1293,10 +1293,6 @@ impl SettingsView {
             self.abandon_credentials(cx);
             return true;
         }
-        if self.scrobble_prompt.is_some() {
-            self.close_scrobble(cx);
-            return true;
-        }
         let prompted = matches!(
             self.session.read(cx).state(),
             SessionState::Authorizing(Some(_))

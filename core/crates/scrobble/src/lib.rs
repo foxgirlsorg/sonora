@@ -1,9 +1,9 @@
-//! Scrobbling to Last.fm, Libre.fm, ListenBrainz, Maloja and teal.fm: linking an account and
-//! sending what played, under the rules every one of them shares.
+//! The rules of a listen: how much of a track counts as one. Sonora talks to no scrobbling
+//! service of its own; the music server does that.
 
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
@@ -11,14 +11,8 @@ use async_trait::async_trait;
 use music::credentials;
 use serde::{Deserialize, Serialize};
 
-mod audioscrobbler;
-mod listenbrainz;
-mod maloja;
-mod musicbrainz;
 pub mod relay;
-mod tealfm;
 
-pub use audioscrobbler::CALLBACK_PORT;
 
 /// A track shorter than this never counts, and with [`Threshold::full_play`] on a play this long
 /// always does. Last.fm wrote both rules and ListenBrainz, Maloja and teal.fm repeat them, so they
@@ -31,18 +25,10 @@ const END_SLACK: Duration = Duration::from_secs(3);
 /// The shares of a track a listener may ask to hear before a play counts. Nothing below Last.fm's
 /// half, so a setting can only make the rule stricter.
 pub const PERCENT_RANGE: RangeInclusive<u8> = 50..=100;
-/// How long one request to a scrobbling service may take.
-const REQUEST_WAIT: Duration = Duration::from_secs(30);
 
 /// Every scrobbling service the app offers, in the order the settings screen lists them.
 pub fn services() -> Vec<Arc<dyn Service>> {
-    vec![
-        Arc::new(audioscrobbler::LASTFM),
-        Arc::new(audioscrobbler::LIBREFM),
-        Arc::new(listenbrainz::ListenBrainz),
-        Arc::new(maloja::Maloja),
-        Arc::new(tealfm::TealFm::default()),
-    ]
+    Vec::new()
 }
 
 /// The service refused the API key itself rather than the request it signed. Last.fm answers
@@ -289,7 +275,7 @@ pub trait Service: Send + Sync {
 
     /// The page the user approves a link with `secret` on, when the service asks for an approval.
     /// `connect` opens it with the system's opener. An app that cannot open one that way shows the
-    /// page itself once [`CALLBACK_PORT`] answers.
+    /// page itself once the callback answers.
     fn approval(&self, secret: &Secret) -> Option<String> {
         let _ = secret;
         None
@@ -367,38 +353,4 @@ fn file(service: &str) -> PathBuf {
     credentials::dir("scrobbling")
         .join(service)
         .join(credentials::FILE)
-}
-
-/// The one http client every service shares, so they pool connections and reuse TLS sessions
-/// between them rather than each holding its own. A request that stalls fails after
-/// [`REQUEST_WAIT`], so a dead server cannot hold up the listens waiting behind it.
-fn http() -> &'static reqwest::Client {
-    static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
-    HTTP.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(REQUEST_WAIT)
-            .build()
-            .unwrap_or_default()
-    })
-}
-
-/// The server url without its trailing slash, with `https://` added when the user left the
-/// scheme out. An empty url stays empty.
-fn root(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
-    match url.is_empty() || url.contains("://") {
-        true => url.to_owned(),
-        false => format!("https://{url}"),
-    }
-}
-
-/// The host and port of a server url, which names an account when the server reports no name.
-fn host(url: &str) -> String {
-    url.split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(url)
-        .split('/')
-        .next()
-        .unwrap_or(url)
-        .to_owned()
 }
