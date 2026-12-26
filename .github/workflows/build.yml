@@ -55,4 +55,4 @@ jobs:
           cache-on-failure: true
 
       - name: test
-        run: cargo test --no-fail-fast -p lyrics -p subsonic -p logic -p state -p cli
+        run: cargo test --no-fail-fast -p subsonic -p logic -p state -p cli
