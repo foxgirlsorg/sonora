@@ -89,11 +89,14 @@ pub fn credit(source: &str) -> Option<LyricsCredit> {
     }
 }
 
+/// The name the music server's own lyrics come under. They beat every other source.
+pub const SERVER: &str = "Subsonic";
+
 pub fn rank(query: &LyricsQuery, hits: Vec<LyricsHit>) -> Vec<LyricsHit> {
     rank_with_priority(query, hits, &[], false)
 }
 
-/// Ranks hits best first and removes duplicates. Synced lyrics beat plain ones, which beat
+/// Ranks hits best first and removes duplicates. Lyrics from [`SERVER`] come first. Then synced lyrics beat plain ones, which beat
 /// cut-short ones, and with `worded_first` lyrics timed word by word beat every other kind.
 /// Within one of those kinds the source earlier in `priority` wins, and the match score, which
 /// favours word-by-word timing, settles the rest. Sources missing from `priority` come after
@@ -125,8 +128,9 @@ pub fn rank_with_priority(
     scored.sort_by(
         |(left_grade, left_place, left_score, left),
          (right_grade, right_place, right_score, right)| {
-            right_grade
-                .cmp(left_grade)
+            (right.source == SERVER)
+                .cmp(&(left.source == SERVER))
+                .then_with(|| right_grade.cmp(left_grade))
                 .then_with(|| left_place.cmp(right_place))
                 .then_with(|| right_score.cmp(left_score))
                 .then_with(|| left.source.cmp(right.source))
@@ -446,6 +450,20 @@ mod tests {
             writers: Vec::new(),
             attribution: None,
         }
+    }
+
+    #[test]
+    fn the_servers_plain_lyrics_beat_synced_ones_from_elsewhere() {
+        let query = LyricsQuery {
+            title: "Song".to_owned(),
+            artist: "Artist".to_owned(),
+            duration: Duration::from_secs(100),
+            ..Default::default()
+        };
+        let mut server = hit("Song", "Artist", 100, false);
+        server.source = SERVER;
+        let ranked = rank(&query, vec![hit("Song", "Artist", 100, true), server]);
+        assert_eq!(ranked[0].source, SERVER);
     }
 
     fn line(start: u64, end: u64, text: &str) -> LyricsLine {

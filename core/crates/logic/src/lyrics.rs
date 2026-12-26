@@ -81,6 +81,12 @@ pub fn awaits_better(
     priority: &[String],
     worded_first: bool,
 ) -> bool {
+    if shown.source == lyrics::SERVER {
+        return false;
+    }
+    if pending.contains(&lyrics::SERVER) {
+        return true;
+    }
     let place = match lyrics::best_kind(query, &shown.lyrics, worded_first) {
         true => rank_in(priority, shown.source),
         false => usize::MAX,
