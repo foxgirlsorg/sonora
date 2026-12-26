@@ -1,0 +1,52 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: check the tag matches the version
+        shell: bash
+        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
+
+      - name: rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: build
+        run: cargo build --release --package sonora
+
+      - name: install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      # the updater downloads Sonora-Setup.exe and checks it against SHA256SUMS
+      - name: build the installer
+        env:
+          SONORA_ARCH: x64compatible
+          SONORA_SETUP: Sonora-Setup
+        run: ./packaging/windows/build-installer.ps1 -Version $env:TAG
+
+      - name: checksums
+        shell: bash
+        run: |
+          cp target/release/sonora.exe "dist/sonora-$TAG-windows-x64.exe"
+          cd dist && sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .
+
+      - name: publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file .github/release-notes.md
