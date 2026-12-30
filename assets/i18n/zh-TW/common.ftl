@@ -269,6 +269,9 @@ wake-reason = 正在播放音樂
 
 nav-releases = 最新發行
 nav-radio = 電台
+nav-favorites = 我的最愛
+favorites-empty = 尚無最愛歌曲
+filter-favorites = 篩選最愛
 filter-stations = 篩選電台
 stations-empty = 輸入串流網址以新增電台，或匯入電台清單。
 stations-not-loaded = 無法載入電台。

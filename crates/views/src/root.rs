@@ -46,7 +46,7 @@ use crate::shells::Shell;
 use crate::shells::workspace::Workspace;
 use crate::{
     Adaptive, ArtistView, DetailView, EqualizerView, FolderView, FullscreenView, GenreView,
-    HistoryView, HomeView, LibraryView, LoginView, ReleasesView, SettingsView, SongView, UserView,
+    FavoritesView, HistoryView, HomeView, LibraryView, LoginView, ReleasesView, SettingsView, SongView, UserView,
 };
 
 /// How much smaller than its size the fullscreen player starts as it opens, zooming up to fill
@@ -64,6 +64,7 @@ const TOAST_LAYER: usize = 1;
 struct Screens {
     home: Entity<HomeView>,
     history: Entity<HistoryView>,
+    favorites: Entity<FavoritesView>,
     releases: Entity<ReleasesView>,
     customize: Entity<CustomizeView>,
     library: Entity<LibraryView>,
@@ -303,6 +304,7 @@ impl Root {
         let home = cx.new(|cx| HomeView::new(home_state, playback.clone(), cx));
         let history = Sonora::global(cx).history.clone();
         let history = cx.new(|cx| HistoryView::new(history, playback.clone(), window, cx));
+        let favorites = cx.new(|cx| FavoritesView::new(playback.clone(), window, cx));
         let releases = Sonora::global(cx).releases.clone();
         let releases = cx.new(|cx| ReleasesView::new(releases, playback.clone(), cx));
         let radio = cx.new(|cx| RadioView::new(playback.clone(), window, cx));
@@ -462,6 +464,7 @@ impl Root {
             screens: Screens {
                 home,
                 history,
+                favorites,
                 releases,
                 customize,
                 library: library_view,
@@ -828,6 +831,10 @@ impl Root {
                 let history = Sonora::global(cx).history.clone();
                 Box::new(move |cx| matches!(history.read(cx).state(), HistoryState::Loading))
             }
+            Destination::Favorites => {
+                let streaming = shelf(Shelf::Streaming);
+                Box::new(move |cx| streaming(cx))
+            }
             Destination::Releases => {
                 let releases = Sonora::global(cx).releases.clone();
                 Box::new(move |cx| releases.read(cx).is_loading())
@@ -887,6 +894,9 @@ impl Root {
             Destination::History => {
                 let history = Sonora::global(cx).history.clone();
                 history.update(cx, |history, cx| history.reload(cx));
+            }
+            Destination::Favorites => {
+                library.update(cx, |library, cx| library.reload(Shelf::Streaming, cx));
             }
             Destination::Releases => {
                 let releases = Sonora::global(cx).releases.clone();
@@ -1179,6 +1189,11 @@ impl Root {
                 history.update(cx, |history, cx| history.refresh(cx));
                 toolbar = Some(history.read(cx).toolbar());
                 history.into()
+            }
+            Destination::Favorites => {
+                let favorites = self.screens.favorites.clone();
+                toolbar = Some(favorites.read(cx).toolbar());
+                favorites.into()
             }
             Destination::Releases => {
                 let releases = self.screens.releases.clone();

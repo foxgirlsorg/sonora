@@ -244,6 +244,9 @@ nav-return-top = Kembali ke atas
 wake-reason = Musik sedang diputar
 
 nav-radio = Radio
+nav-favorites = Favorit
+favorites-empty = Belum ada lagu favorit
+filter-favorites = Saring favorit
 filter-stations = Filter stasiun radio
 stations-empty = Tambahkan stasiun melalui alamat streaming, atau impor playlist stasiun.
 stations-not-loaded = Stasiun radio tidak dapat dimuat.

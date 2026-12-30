@@ -2060,6 +2060,18 @@ impl Library {
             })
     }
 
+    /// The favorite songs of `shelf`, as far as they have been read.
+    pub fn favorite_tracks(&self, shelf: Shelf) -> &[Track] {
+        let held = self.held(shelf);
+        match held.shape {
+            Shape::Saved => match held.ready() {
+                Some(ready) => &ready.tracks,
+                None => &[],
+            },
+            Shape::Catalog(_) => &held.starred.tracks,
+        }
+    }
+
     pub fn saved(&self, track_id: &TrackId) -> bool {
         self.track_favorites(track_id)
             .is_some_and(|favorites| favorites.tracks.holds(track_id))

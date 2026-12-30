@@ -394,6 +394,8 @@ pub enum Destination {
     Shelf(SharedString),
     /// The internet radio stations Sonora and the signed-in server keep.
     Radio,
+    /// The songs the account has favorited.
+    Favorites,
     Search,
     Settings(SettingsPage),
     /// The equalizer's own settings page, opened from Sound.

@@ -48,6 +48,8 @@ pub enum Item {
     Artists,
     Playlists,
     Radio,
+    /// The list of favorite songs.
+    Favorites,
     Equalizer,
     Back,
     Forward,
@@ -74,6 +76,10 @@ pub enum Item {
 pub struct Panels {
     slots: [Vec<Item>; Slot::ALL.len()],
 }
+
+/// Stored once an arrangement knows of the favorites row, so one saved without it gains the row
+/// and one the listener took it out of stays that way.
+const FAVORITES_OFFERED: &str = "favorites-offered";
 
 /// [`Panels`] as `settings.toml` keeps it: item ids by slot id.
 pub(crate) type StoredPanels = BTreeMap<String, Vec<String>>;
@@ -148,7 +154,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -160,6 +166,7 @@ impl Item {
         Self::Artists,
         Self::Playlists,
         Self::Radio,
+        Self::Favorites,
         Self::Equalizer,
         Self::Back,
         Self::Forward,
@@ -192,6 +199,7 @@ impl Item {
             Self::Artists => "artists",
             Self::Playlists => "playlists",
             Self::Radio => "radio",
+            Self::Favorites => "favorites",
             Self::Equalizer => "equalizer",
             Self::Back => "back",
             Self::Forward => "forward",
@@ -239,7 +247,7 @@ impl Default for Panels {
                 Vec::new(),
                 Vec::new(),
                 vec![Home, Search, History],
-                vec![Songs, Albums, Artists, Playlists, Radio],
+                vec![Songs, Albums, Artists, Playlists, Favorites, Radio],
                 vec![Sessions, Comments, Lyrics, Queue],
                 vec![Fullscreen],
             ],
@@ -289,17 +297,27 @@ impl Panels {
             panels.hide(Item::Fullscreen);
             panels.slot_mut(Slot::PlayerEnd).push(Item::Fullscreen);
         }
+        if !stored.contains_key(FAVORITES_OFFERED) && !panels.holds(Item::Favorites) {
+            let library = panels.slot_mut(Slot::Library);
+            let at = library
+                .iter()
+                .position(|item| *item == Item::Playlists)
+                .map_or(library.len(), |at| at + 1);
+            library.insert(at, Item::Favorites);
+        }
         panels
     }
 
     pub(crate) fn stored(&self) -> StoredPanels {
-        Slot::ALL
+        let mut stored: StoredPanels = Slot::ALL
             .into_iter()
             .map(|slot| {
                 let ids = self.slot(slot).iter().map(|item| item.id().to_owned());
                 (slot.id().to_owned(), ids.collect())
             })
-            .collect()
+            .collect();
+        stored.insert(FAVORITES_OFFERED.to_owned(), Vec::new());
+        stored
     }
 
     pub fn slot(&self, slot: Slot) -> &[Item] {

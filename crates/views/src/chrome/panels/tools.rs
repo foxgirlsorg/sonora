@@ -101,6 +101,7 @@ pub(crate) fn tool(item: Item) -> &'static dyn Tool {
         Item::Artists => &Library(LibraryTab::Artists),
         Item::Playlists => &Library(LibraryTab::Playlists),
         Item::Radio => &Radio,
+        Item::Favorites => &Favorites,
         Item::Equalizer => &Equalizer,
         Item::Back => &Back,
         Item::Forward => &Forward,
@@ -262,6 +263,22 @@ impl Tool for Library {
 
     fn route(&self) -> Option<Destination> {
         Some(Destination::Library(self.0))
+    }
+}
+
+struct Favorites;
+
+impl Tool for Favorites {
+    fn label(&self) -> &'static str {
+        "nav-favorites"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/heart.svg"
+    }
+
+    fn route(&self) -> Option<Destination> {
+        Some(Destination::Favorites)
     }
 }
 

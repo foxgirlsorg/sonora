@@ -15,6 +15,7 @@ use screens::detail::DetailView;
 use screens::equalizer::EqualizerView;
 use screens::folder::FolderView;
 use screens::genre::GenreView;
+use screens::favorites::FavoritesView;
 use screens::history::HistoryView;
 use screens::home::HomeView;
 pub use screens::library::LibraryView;
