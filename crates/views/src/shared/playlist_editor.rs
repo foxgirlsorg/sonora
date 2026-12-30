@@ -403,7 +403,6 @@ impl Render for PlaylistEditor {
             .focus(self.focus.handle())
             .w(width)
             .when_some(edit.detail(), Modal::detail)
-            .when_some(shelves, Modal::child)
             .map(|modal| match &edit {
                 Edit::Details(playlist) => modal.child(self.details(playlist, cx)),
                 _ if edit.plain() => modal,
