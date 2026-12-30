@@ -20,15 +20,12 @@ lyrics = { path = "core/crates/lyrics" }
 lyric-sources = { path = "core/crates/lyric-sources" }
 music = { path = "core/crates/music" }
 scrobble = { path = "core/crates/scrobble" }
-soloist = { path = "core/crates/soloist" }
 storage = { path = "core/crates/storage" }
 subsonic = { path = "core/crates/subsonic" }
 
 engine = { path = "core/crates/engine" }
 
 sound = { path = "core/crates/sound" }
-
-widevine = { path = "core/crates/widevine" }
 
 cli = { path = "crates/cli" }
 embed = { path = "crates/embed" }

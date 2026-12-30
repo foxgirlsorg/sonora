@@ -40,7 +40,6 @@ pub(crate) mod shelved;
 pub(crate) mod shelves;
 pub(crate) mod sign_in;
 pub(crate) mod smart_playlist;
-pub(crate) mod soloist;
 pub(crate) mod stage;
 pub(crate) mod station_editor;
 pub(crate) mod station_menu;
@@ -56,7 +55,6 @@ pub(crate) mod trouble;
 pub(crate) mod unfold;
 pub(crate) mod visualizer;
 pub(crate) mod volume;
-pub(crate) mod widevine;
 
 pub(crate) use ui::effects;
 

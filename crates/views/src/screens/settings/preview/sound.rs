@@ -104,11 +104,7 @@ pub(in crate::screens::settings) fn preview(
         .map(|provider| provider.name())
         .or_else(|| session.provider_name());
 
-    // Soloist plays Spotify on its own, so the path skips Sonora's equalizer and resampler
-    let direct = match &track {
-        Some(track) => track.direct,
-        None => view.soloist_plays(cx),
-    };
+    let direct = track.as_ref().is_some_and(|track| track.direct);
 
     let mut steps = Vec::new();
     steps.push(Step {
@@ -131,14 +127,6 @@ pub(in crate::screens::settings) fn preview(
             tint: None,
             label: t!("settings-signal-normalized"),
             detail: gain.map(|db| t!("unit-db", value = signed(db))),
-        });
-    }
-    if direct {
-        steps.push(Step {
-            icon: "icons/headphones.svg",
-            tint: None,
-            label: t!("settings-signal-soloist"),
-            detail: None,
         });
     }
     if view.equalizer.read(cx).enabled() && !direct {

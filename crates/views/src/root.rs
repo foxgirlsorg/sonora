@@ -39,11 +39,9 @@ use crate::shared::powerbar::{Powerbar, PowerbarEvent};
 use crate::shared::shell_swap::{Phase, ShellSwap};
 use crate::shared::shelved::routed;
 use crate::shared::smart_playlist::SmartPlaylistEditor;
-use crate::shared::soloist::SoloistSetup;
 use crate::shared::station_editor::StationEditor;
 use crate::shared::tag_editor::TagEditor;
 use crate::shared::tracks::{LIBRARY_COLUMNS, album_columns};
-use crate::shared::widevine::WidevinePrompt;
 use crate::shells::Shell;
 use crate::shells::workspace::Workspace;
 use crate::{
@@ -108,8 +106,6 @@ struct Dialogs {
     station_editor: Entity<StationEditor>,
     tag_editor: Entity<TagEditor>,
     confirm: Entity<Confirm>,
-    widevine: Entity<WidevinePrompt>,
-    soloist: Entity<SoloistSetup>,
     jam_join: Entity<JamJoin>,
     jam_code: Entity<JamCode>,
 }
@@ -122,8 +118,6 @@ impl Dialogs {
             station_editor: StationEditor::entity(cx),
             tag_editor: TagEditor::entity(cx),
             confirm: Confirm::entity(cx),
-            widevine: cx.new(WidevinePrompt::new),
-            soloist: cx.new(SoloistSetup::new),
             jam_join: cx.new(JamJoin::new),
             jam_code: cx.new(JamCode::new),
         }
@@ -137,8 +131,6 @@ impl Dialogs {
             overlays.mount(&self.station_editor, window, cx),
             overlays.mount(&self.tag_editor, window, cx),
             overlays.mount(&self.confirm, window, cx),
-            overlays.mount(&self.widevine, window, cx),
-            overlays.mount(&self.soloist, window, cx),
             overlays.mount(&self.jam_join, window, cx),
             overlays.mount(&self.jam_code, window, cx),
         ]

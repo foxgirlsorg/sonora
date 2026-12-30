@@ -12,7 +12,6 @@ mod detail;
 mod devices;
 mod discord;
 mod downloads;
-mod drm;
 mod equalizer;
 mod folder;
 mod genre;
@@ -44,7 +43,6 @@ mod search;
 mod session;
 mod settings;
 mod signal;
-mod soloist;
 mod song;
 mod sponsorblock;
 mod tags;
@@ -70,7 +68,6 @@ pub use devices::Devices;
 pub use discord::song_page as discord_song_page;
 pub use downloads::{Active, Downloads, DownloadsChanged, Pending, Remaining, downloaded};
 pub use blocked::Blocked;
-pub use drm::{CdmState, Drm};
 pub use equalizer::Equalizer;
 pub use folder::FolderShuffle;
 pub use genre::{BrowsePage, GenreDetails, Genres};
@@ -124,7 +121,6 @@ pub use settings::{
     mini_player_placement, remember_mini_player, remember_window, window_placement,
 };
 pub use signal::{Following, Signal};
-pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};
 pub use song::{SongDetail, SongPageChanged};
 pub use sponsorblock::SponsorBlock;
 pub use tags::{TagState, Tags};
@@ -305,8 +301,6 @@ pub struct Sonora {
     pub cover: Entity<Cover>,
     pub devices: Entity<Devices>,
     pub downloads: Entity<Downloads>,
-    pub drm: Entity<Drm>,
-    pub soloist: Entity<Soloist>,
     pub equalizer: Entity<Equalizer>,
     pub library: Entity<Library>,
     pub links: Entity<Links>,
@@ -484,8 +478,6 @@ pub fn init(
             cx,
         )
     });
-    let drm = cx.new(|cx| Drm::new(session.clone(), io.clone(), cx));
-    let soloist = cx.new(|cx| Soloist::new(session.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
     let requirements = cx.new(|cx| {
         Requirements::new(
@@ -516,17 +508,6 @@ pub fn init(
         )
     });
     playback.update(cx, |playback, cx| playback.follow(&devices, &network, cx));
-    // Soloist is the account's device on this computer while it plays, so the app only observes
-    // the others then, and the track moves to whichever engine plays now.
-    cx.subscribe(&soloist, {
-        let playback = playback.clone();
-        let devices = devices.clone();
-        move |_, _: &SoloistSwitched, cx| {
-            devices.update(cx, |devices, cx| devices.apply(cx));
-            playback.update(cx, |playback, cx| playback.switch_engine(cx));
-        }
-    })
-    .detach();
     let links = cx.new(|cx| Links::new(session.clone(), devices.clone(), settings.clone(), cx));
     let ahead = cx.new(|cx| Ahead::new(session.clone(), library.clone(), cx));
     let control = cx.new(|cx| Control::new(session.clone(), playback.clone(), library.clone(), cx));
@@ -552,8 +533,6 @@ pub fn init(
         cover,
         devices,
         downloads,
-        drm,
-        soloist,
         equalizer,
         library,
         links,

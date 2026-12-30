@@ -449,14 +449,6 @@ impl Playback {
         equalizer: &Entity<Equalizer>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // An engine can run a program of its own, as Soloist does. Letting go of the engine
-        // stops it, and the app waits for that before it is gone.
-        cx.on_app_quit(|this, _| {
-            this.task = None;
-            this.engine = None;
-            soloist::stopped()
-        })
-        .detach();
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
                 let Some(playback) = session.read(cx).playback() else {
@@ -3862,18 +3854,10 @@ impl Playback {
                         let stopped = match cause {
                             Unplayable::TimedOut => Some("toast-playback-timed-out"),
                             Unplayable::Unverified => Some("toast-playback-unverified"),
-                            Unplayable::Failed if self.module_suspect(cx) => None,
                             Unplayable::Failed => Some("toast-playback-stopped"),
                         };
-                        match stopped {
-                            Some(key) => Toasts::show(Outcome::Failed, key, cx),
-                            None => {
-                                let toast = Toast::new(Outcome::Failed, "toast-widevine-failed")
-                                    .note("toast-widevine-borrowed")
-                                    .open("nav-settings", Target::PlaybackSettings)
-                                    .lasting();
-                                Toasts::post(toast, cx);
-                            }
+                        if let Some(key) = stopped {
+                            Toasts::show(Outcome::Failed, key, cx);
                         }
                     }
                     false => Toasts::linked(
@@ -3910,15 +3894,6 @@ impl Playback {
             BackendEvent::Blocked => self.network_blocked(cx),
         }
         cx.notify();
-    }
-
-    /// Whether failing tracks point at the Widevine module: the current provider needs one,
-    /// and the one in use is a browser's copy rather than one the user downloaded.
-    fn module_suspect(&self, cx: &App) -> bool {
-        self.session.read(cx).wants_drm()
-            && cx
-                .try_global::<Sonora>()
-                .is_some_and(|sonora| sonora.drm.read(cx).borrowed())
     }
 
     /// Drops the streaming engine and everything derived from its session on sign-out. A local
@@ -4155,30 +4130,10 @@ impl Playback {
                  this session"
             );
         }
-        let note = match self
-            .session
-            .read(cx)
-            .soloist_account()
-            .is_some_and(soloist::ready_for)
-        {
-            true => "toast-soloist-refused",
-            false => "toast-keys-refused",
-        };
-        let toast = Toast::new(Outcome::Failed, "toast-keys-error").note(note);
-        let toast = match soloist::supported() {
-            true => toast.lead("soloist-setup-title", Target::PlaybackSettings, |cx| {
-                let soloist = Sonora::global(cx).soloist.clone();
-                soloist.update(cx, |soloist, cx| soloist.begin(cx));
-            }),
-            false => toast.visit("toast-why", KEYS_FAQ),
-        };
+        let toast = Toast::new(Outcome::Failed, "toast-keys-error")
+            .note("toast-keys-refused")
+            .visit("toast-why", KEYS_FAQ);
         Toasts::post(toast, cx);
-        if let Some(soloist) = cx
-            .try_global::<Sonora>()
-            .map(|sonora| sonora.soloist.clone())
-        {
-            soloist.update(cx, |soloist, cx| soloist.refused(cx));
-        }
         cx.notify();
     }
 }

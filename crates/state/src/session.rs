@@ -82,7 +82,6 @@ pub struct ProviderInfo {
     pub spare: bool,
     pub options: Vec<SignIn>,
     pub web_sign_in: bool,
-    pub protected: bool,
     pub stored: bool,
     /// Whether what is stored is an anonymous session rather than an account.
     pub guest: bool,
@@ -255,14 +254,6 @@ impl Session {
 
     pub fn state(&self) -> &SessionState {
         &self.state
-    }
-
-    /// The signed-in account that can use a matching Soloist pairing.
-    pub(crate) fn soloist_account(&self) -> Option<&str> {
-        match &self.state {
-            SessionState::SignedIn(profile) if self.offers_soloist() => Some(&profile.id),
-            _ => None,
-        }
     }
 
     pub fn client(&self) -> Option<Arc<dyn MusicApi>> {
@@ -471,7 +462,6 @@ impl Session {
                     // Asked in this order because answering `supported` starts a child process once
                     // on Linux, and only a provider that signs in with cookies is worth it.
                     web_sign_in: provider.web_sign_in().is_some() && webview::supported(),
-                    protected: provider.protected(),
                     stored: stored[index],
                     guest: provider.stored_guest(),
                     identities: match stored[index] {
@@ -523,27 +513,6 @@ impl Session {
     /// left out even while it is the one in use.
     pub fn connected(&self) -> impl Iterator<Item = ProviderInfo> + '_ {
         self.providers().filter(|info| info.stored && !info.guest)
-    }
-
-    /// Whether the current provider's tracks need the Widevine module and it has an account.
-    /// A protected provider the user signed into but is not on right now does not count, so
-    /// nothing about the module is looked for or shown until they switch to it.
-    pub fn wants_drm(&self) -> bool {
-        let Some(index) = self.active else {
-            return false;
-        };
-        let provider = &self.providers[index];
-        provider.protected() && provider.stored()
-    }
-
-    /// Whether the current provider can play through Soloist on this computer and has an
-    /// account, which is when the app offers its setup.
-    pub fn offers_soloist(&self) -> bool {
-        let Some(index) = self.active else {
-            return false;
-        };
-        let provider = &self.providers[index];
-        provider.soloist() && provider.stored()
     }
 
     /// Whether a browser window matters right now: the current provider signs in through one,

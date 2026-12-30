@@ -93,16 +93,6 @@ impl Row {
         self
     }
 
-    /// Mutes a setting Soloist takes out of use while `unavailable`, with the reason behind a
-    /// red mark before its control. The caller disables the control.
-    pub(crate) fn taken_by_soloist(self, unavailable: bool) -> Self {
-        match unavailable {
-            true => self
-                .disabled(true)
-                .warning(t!("settings-soloist-unavailable")),
-            false => self,
-        }
-    }
 }
 
 impl RenderOnce for Row {
@@ -262,21 +252,6 @@ impl<V: Copy + 'static> RenderOnce for Stepper<V> {
                 .into_any_element(),
             None => steps.into_any_element(),
         }
-    }
-}
-
-impl SettingsView {
-    /// Whether Soloist plays Spotify right now, which takes some settings out of use.
-    pub(super) fn soloist_plays(&self, cx: &App) -> bool {
-        self.soloist.read(cx).plays(cx)
-    }
-
-    /// The note under a setting of Sonora's own sound path, which Soloist goes around. While
-    /// Soloist plays Spotify such a setting still reaches local files, so it stays in use and
-    /// says so. `None` while Soloist does not play.
-    pub(super) fn local_only(&self, cx: &App) -> Option<SharedString> {
-        self.soloist_plays(cx)
-            .then(|| t!("settings-soloist-local-only"))
     }
 }
 

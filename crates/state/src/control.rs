@@ -1073,8 +1073,7 @@ fn audio(playback: &Playback, cx: &App) -> Option<wire::Audio> {
     let sonora = Sonora::global(cx);
     let direct = match track {
         Some(track) => track.direct,
-        // Soloist reports nothing about a track, and only ever plays the provider's
-        None => !playback.local_active() && sonora.soloist.read(cx).plays(cx),
+        None => false,
     };
     let encoding = track.and_then(|track| track.encoding);
     Some(wire::Audio {

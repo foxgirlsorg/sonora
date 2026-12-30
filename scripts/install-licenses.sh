@@ -13,7 +13,7 @@ fi
 DEST="$1"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-install -d "$DEST/icons" "$DEST/widevine"
+install -d "$DEST/icons"
 install -m 644 "$ROOT/COPYING" "$DEST/LICENSE"
 install -m 644 "$ROOT/docs/THIRD-PARTY.md" "$DEST/THIRD-PARTY.md"
 install -m 644 "$ROOT/assets/fonts/LICENSE.txt" "$DEST/LICENSE.fonts"
@@ -22,5 +22,3 @@ for licence in "$ROOT"/assets/icons/*/LICENSE; do
   pack="$(basename "$(dirname "$licence")")"
   install -m 644 "$licence" "$DEST/icons/LICENSE.$pack"
 done
-install -m 644 "$ROOT/assets/widevine/LICENSE" "$DEST/widevine/LICENSE"
-install -m 644 "$ROOT/assets/widevine/LICENSE.chromium-cdm" "$DEST/widevine/LICENSE.chromium-cdm"

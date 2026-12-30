@@ -1005,24 +1005,12 @@ impl Devices {
         self.held_shift = None;
     }
 
-    /// Follows the device network. While Soloist plays for this app the app only observes it,
-    /// since Soloist is the account's device on this computer.
+    /// Lists this computer on the device network, once the signed-in provider has one.
     pub(crate) fn apply(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else {
             return;
         };
         let settings = self.settings.read(cx);
-        let wanted = if link.jams()
-            && self
-                .session
-                .read(cx)
-                .soloist_account()
-                .is_some_and(soloist::ready_for)
-        {
-            Mode::Observe
-        } else {
-            Mode::Publish
-        };
         let naming = match settings.spotify_connect_name() {
             ConnectName::Sonora => Naming::App,
             ConnectName::Both => Naming::AppOnComputer,
@@ -1035,25 +1023,13 @@ impl Devices {
             link.send(Request::Rename(naming.clone()));
             self.named = Some(naming);
         }
-        if wanted == self.mode {
+        if self.mode == Mode::Publish {
             return;
         }
-        if wanted == Mode::Off {
-            let named = self.named.take();
-            let events = self.events.take();
-            self.reset(Some(link.clone()));
-            self.named = named;
-            self.events = events;
-        }
-        if wanted == Mode::Observe {
-            self.claimed = false;
-        }
         self.sent = None;
-        self.mode = wanted;
-        link.send(Request::Mode(wanted));
-        if wanted == Mode::Publish {
-            self.publish(cx);
-        }
+        self.mode = Mode::Publish;
+        link.send(Request::Mode(Mode::Publish));
+        self.publish(cx);
         cx.notify();
     }
 
