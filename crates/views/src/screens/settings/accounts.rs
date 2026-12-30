@@ -43,7 +43,6 @@ const STRIP_MARK: Pixels = px(16.);
 const UNUSED_MARK: f32 = 0.3;
 /// How many buttons tall the sign-in choice stands, however few it lists.
 const CHOICES: f32 = 3.;
-/// What the offline card answers to, where a provider card answers to its slug.
 
 /// What a row does when it is clicked.
 pub(super) type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
