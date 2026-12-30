@@ -44,7 +44,7 @@ impl SettingsView {
             Slot::FullscreenLyricsSize,
         ]));
         groups.push(
-            Group::new("settings-group-sources").rows([Slot::LyricsSources, Slot::LyricsForLocal]),
+            Group::new("settings-group-sources").rows([Slot::LyricsSources]),
         );
         groups
     }
@@ -147,22 +147,6 @@ impl SettingsView {
         }));
 
         Row::new(i18n::lookup(title, None), actions).into_any_element()
-    }
-
-    pub(super) fn lyrics_for_local_files_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.settings.read(cx).lyrics_for_local_files();
-
-        Row::switch(
-            t!("settings-lyrics-for-local-files"),
-            Switch::new("lyrics-for-local-files", on).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.settings.update(cx, |settings, cx| {
-                        settings.set_lyrics_for_local_files(!on, cx)
-                    });
-                },
-            )),
-        )
-        .into_any_element()
     }
 
     /// The row that opens the sources page, saying how many sources are on.

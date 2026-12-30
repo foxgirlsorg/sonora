@@ -226,7 +226,7 @@ impl Session {
             input: None,
             window: None,
             window_task: None,
-            local_only: remembered.as_deref() == Some(local_provider.slug()),
+            local_only: false,
             local_provider,
             local_order: local_folders.clone(),
             local_folders,
@@ -493,15 +493,9 @@ impl Session {
         )
     }
 
-    /// Every account slot `providers` lists, then offline.
+    /// Every account slot `providers` lists.
     pub fn sources(&self) -> impl Iterator<Item = Source> + '_ {
-        let offline = Source::Offline {
-            slug: self.local_slug(),
-            active: self.local_only,
-        };
-        self.providers()
-            .map(Source::Account)
-            .chain(std::iter::once(offline))
+        self.providers().map(Source::Account)
     }
 
     /// Adds an empty account slot to every provider that keeps several accounts and has none

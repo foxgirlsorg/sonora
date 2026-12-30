@@ -31,7 +31,9 @@ use i18n::t;
 use input::{Refresh, ToggleSidebar};
 use music::Identity;
 use router::{Destination, Navigation, Screen, SettingsPage, navigate, open_settings};
-use state::{AppSettings, Item, ProviderInfo, Session, Shelf, Slot, Sonora, Source};
+use state::{
+    AppSettings, Item, Outcome, ProviderInfo, Session, Shelf, Slot, Sonora, Source, Toast, Toasts,
+};
 
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the current screen's controls and the account and sidebar segment.
@@ -499,6 +501,93 @@ impl TitleBar {
             .bg(theme.border)
     }
 
+    /// The button that picks which of the server's libraries are read, shown once an account is
+    /// stored. Its menu reads them afresh each time it opens.
+    fn libraries(&self, cx: &App) -> Option<impl IntoElement> {
+        let session = Sonora::global(cx).session.clone();
+        let state = session.read(cx);
+        if !state.offers_libraries() {
+            return None;
+        }
+        let chosen = state.chosen_libraries();
+        let ticked = |library: &music::Library| {
+            chosen.is_empty() || chosen.iter().any(|held| held.id == library.id)
+        };
+        let items: Vec<MenuItem> = match state.libraries() {
+            Some(Ok(libraries)) => libraries
+                .all
+                .iter()
+                .map(|library| {
+                    // unticking adds nothing back, ticking adds the one clicked
+                    let next: Vec<music::Library> = match libraries.several {
+                        true => libraries
+                            .all
+                            .iter()
+                            .filter(|other| ticked(other) != (other.id == library.id))
+                            .cloned()
+                            .collect(),
+                        false => vec![library.clone()],
+                    };
+                    // every library is the whole server, and none is not a choice
+                    let none = next.is_empty();
+                    let next = match libraries.several && next.len() == libraries.all.len() {
+                        true => Vec::new(),
+                        false => next,
+                    };
+                    let name = match library.name.clone().filter(|name| !name.is_empty()) {
+                        Some(name) => SharedString::from(name),
+                        None => t!("settings-subsonic-library-unnamed", id = library.id),
+                    };
+                    let session = session.clone();
+                    let item = MenuItem::new(
+                        SharedString::from(format!("titlebar-library-{}", library.id)),
+                        name,
+                    )
+                    .checked(ticked(library))
+                    .stays_open()
+                    .on_click(move |_, _, cx| {
+                        if none {
+                            return;
+                        }
+                        let kept = session.update(cx, |session, cx| {
+                            session.choose_libraries(next.clone(), cx)
+                        });
+                        if let Err(error) = kept {
+                            log::warn!("title bar: cannot keep the library choice: {error:#}");
+                            Toasts::post(
+                                Toast::new(Outcome::Failed, "toast-subsonic-library-failed"),
+                                cx,
+                            );
+                        }
+                    });
+                    item
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let opened = session.clone();
+
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Picker::icon("libraries", &self.popovers, "icons/library-big.svg")
+                        .tooltip("settings-subsonic-library")
+                        .name(t!("settings-subsonic-library"))
+                        .left()
+                        .fit()
+                        .items(items)
+                        .on_open(move |_, _, cx| {
+                            opened.update(cx, |session, cx| session.load_libraries(cx));
+                        }),
+                ),
+        )
+    }
+
     fn toggle(&self) -> impl IntoElement {
         let icon = match self.options.sidebar_open {
             true => "icons/panel-left-close.svg",
@@ -642,7 +731,9 @@ impl Render for TitleBar {
                     .when(leading, |this| {
                         this.child(window_controls(true, traffic_light))
                     })
-                    .when(navigation, |this| this.child(self.toggle())),
+                    .when(navigation, |this| {
+                        this.child(self.toggle()).children(self.libraries(cx))
+                    }),
             )
             .child(
                 div()

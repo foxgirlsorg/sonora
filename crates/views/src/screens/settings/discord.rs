@@ -115,14 +115,6 @@ impl SettingsView {
         let hidden = settings.discord_without_details();
         let album = settings.discord_show_album();
         let upload = settings.discord_upload_covers();
-        let local = settings.artwork_for_local_files();
-        let quiet = settings.discord_hide_on_connect();
-        // the choice only means something while Spotify is signed in and listed as a device
-        let connect = settings.spotify_connect()
-            && Sonora::global(cx).devices.read(cx).supported()
-            && !super::connect::jellyfin(cx)
-            && !super::connect::youtube(cx);
-
         let option =
             |id: &'static str, icon: &'static str, key: &'static str, on: bool, cx: &App| {
                 Button::new(id)
@@ -179,39 +171,12 @@ impl SettingsView {
                     settings.set_discord_upload_covers(!upload, cx)
                 });
             })),
-            option(
-                "artwork-for-local-files",
-                "icons/file-music.svg",
-                "settings-artwork-for-local-files",
-                local,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.settings.update(cx, |settings, cx| {
-                    settings.set_artwork_for_local_files(!local, cx)
-                });
-            })),
         ];
-        let quiet = connect.then(|| {
-            option(
-                "discord-hide-on-connect",
-                "icons/speaker.svg",
-                "settings-discord-hide-on-connect",
-                quiet,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.settings.update(cx, |settings, cx| {
-                    settings.set_discord_hide_on_connect(!quiet, cx)
-                });
-            }))
-        });
-
         div()
             .flex()
             .items_center()
             .gap_2()
-            .children(shown.into_iter().chain(quiet))
+            .children(shown)
             .flex_wrap()
             .pt(cx.theme().metrics.pad)
             .into_any_element()

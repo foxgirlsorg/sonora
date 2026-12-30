@@ -1,7 +1,6 @@
 //! Which lyrics sources there are, the order the listener put them in and the writing systems shown
 //! romanized.
 
-use lyrics::LOCAL;
 use lyrics::romanize::Scripts;
 use music::WritingSystem;
 use serde::{Deserialize, Serialize};
@@ -70,15 +69,9 @@ impl Default for RomanizationScripts {
 
 /// Every lyrics source Sonora knows by the name its provider reports, in the order a fresh
 /// install prefers them.
-pub const LYRICS_SOURCES: [&str; 12] = [
-    LOCAL,
+pub const LYRICS_SOURCES: [&str; 6] = [
     "Subsonic",
-    "Jellyfin",
-    "Plex",
     lyrics::UNISON,
-    "Apple Music",
-    "Spotify",
-    "YouTube Music",
     "LrcLib",
     "Kugou",
     "NetEase",

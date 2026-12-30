@@ -135,7 +135,6 @@ fn main() -> ExitCode {
         ));
         let lyrics_http = music::tls::client();
         let lyrics: Vec<Arc<dyn LyricsProvider>> = vec![
-            Arc::new(local::LocalLyrics),
             Arc::new(subsonic::SubsonicLyrics::new()),
             Arc::new(lyric_sources::lrcred::LrcRed::new(lyrics_http.clone())),
             Arc::new(lyric_sources::unison::Unison::new(lyrics_http.clone())),

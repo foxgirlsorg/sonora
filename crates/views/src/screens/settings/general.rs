@@ -2,7 +2,6 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString};
 use i18n::{Language, t};
 use router::Screen;
-use state::Source;
 use ui::{MenuItem, Picker, Switch};
 
 use super::Row;
@@ -10,7 +9,6 @@ use super::{Group, LANGUAGES, SettingsView, Slot};
 use crate::shared::popups::matches_query;
 
 const STARTUP: &str = "startup";
-const PROVIDER: &str = "provider";
 
 impl SettingsView {
     /// The General page: how Sonora starts, how its window lives on the desktop, and how its
@@ -20,7 +18,6 @@ impl SettingsView {
             Group::new("settings-group-startup").rows([
                 Slot::LaunchAtLogin,
                 Slot::Startup,
-                Slot::Provider,
                 Slot::Language,
             ]),
             Group::new("settings-group-window")
@@ -47,88 +44,6 @@ impl SettingsView {
             }));
 
         Row::picker(t!("settings-startup"), picker).into_any_element()
-    }
-
-    pub(super) fn provider_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let configured = self.settings.read(cx).startup_provider().map(str::to_owned);
-        let providers: Vec<_> = self
-            .session
-            .read(cx)
-            .sources()
-            // every kept account, a provider with none under its own slug, and offline
-            .filter(|source| match source {
-                Source::Account(provider) => provider.stored || !provider.spare,
-                Source::Offline { .. } => true,
-            })
-            .fold(Vec::new(), |mut listed: Vec<Source>, source| {
-                let taken = empty_slot(&source)
-                    .is_some_and(|kind| listed.iter().any(|shown| empty_slot(shown) == Some(kind)));
-                if !taken {
-                    listed.push(source);
-                }
-                listed
-            })
-            .into_iter()
-            .map(|source| {
-                let provider = match source {
-                    Source::Offline { slug, .. } => return (slug, t!("login-offline-title")),
-                    Source::Account(provider) => provider,
-                };
-                // the accounts of a provider kept on several servers go by their own names
-                let label = crate::shared::account_label(&provider).filter(|_| provider.several);
-                let name = match label {
-                    Some(label) => t!(
-                        "settings-provider-account",
-                        provider = provider.name,
-                        account = &label
-                    ),
-                    None => SharedString::from(provider.name),
-                };
-                // an empty slot stands for its provider, whose own slug always exists
-                let slug = match provider.stored {
-                    true => provider.slug,
-                    false => provider.kind,
-                };
-                (slug, name)
-            })
-            .collect();
-        let current = match configured.as_deref() {
-            None => t!("settings-provider-last-used"),
-            Some(slug) => providers
-                .iter()
-                .find(|(provider, _)| *provider == slug)
-                .map(|(_, name)| name.clone())
-                .unwrap_or_else(|| t!("common-unavailable", name = slug)),
-        };
-
-        let mut picker = Picker::new(PROVIDER, &self.popovers, current)
-            .width(Picker::REGULAR)
-            .items([
-                MenuItem::new("provider-last-used", t!("settings-provider-last-used"))
-                    .selected(configured.is_none())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.update(cx, |settings, cx| {
-                            settings.set_startup_provider(None, cx);
-                        });
-                        this.popovers.close();
-                        cx.notify();
-                    })),
-            ]);
-
-        for (slug, name) in providers {
-            let selected = configured.as_deref() == Some(slug);
-            picker = picker.item(MenuItem::new(slug, name).selected(selected).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.settings.update(cx, |settings, cx| {
-                        settings.set_startup_provider(Some(slug), cx);
-                    });
-                    this.popovers.close();
-                    cx.notify();
-                }),
-            ));
-        }
-
-        Row::picker(t!("settings-provider"), picker).into_any_element()
     }
 
     pub(super) fn language_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -277,14 +192,6 @@ fn taskbar_slots() -> Vec<Slot> {
     match cfg!(target_os = "windows") {
         true => vec![Slot::TaskbarProgress],
         false => Vec::new(),
-    }
-}
-
-/// The provider whose empty slot `source` is, so a list can show one empty slot per provider.
-fn empty_slot(source: &Source) -> Option<&'static str> {
-    match source {
-        Source::Account(provider) if !provider.stored => Some(provider.kind),
-        _ => None,
     }
 }
 

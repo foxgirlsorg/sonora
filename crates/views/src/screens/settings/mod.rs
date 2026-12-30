@@ -32,7 +32,6 @@ use crate::shared::text;
 mod about;
 mod accounts;
 mod appearance;
-mod connect;
 mod discord;
 mod general;
 mod header;
@@ -127,7 +126,6 @@ enum Slot {
     LyricsSources,
     LyricsPriority,
     WordSyncedFirst,
-    LyricsForLocal,
     Normalisation,
     Gapless,
     SponsorBlock,
@@ -151,9 +149,6 @@ enum Slot {
     Buffer,
     MatchRate,
     Equalizer,
-    SpotifyConnect,
-    SpotifyConnectName,
-    SpotifyConnectCustom,
     SessionsButton,
     /// The Discord status drawn as Discord shows it, changed by clicking its parts.
     Discord,
@@ -167,7 +162,6 @@ enum Slot {
     KeybindsReset,
     Startup,
     LaunchAtLogin,
-    Provider,
     Panels,
     RowSize,
     Language,
@@ -314,8 +308,6 @@ pub struct SettingsView {
     editing_credentials: bool,
     secret: Entity<Input>,
     manual_secret: Option<(&'static str, &'static str)>,
-    /// The field for the custom name Sonora goes by in Spotify's device list.
-    connect_name: Entity<Input>,
     /// The address of the listener's own cover server for the Discord status.
     cover_server: Entity<Input>,
     /// The provider whose sign-in choice is up, by slug and name.
@@ -465,17 +457,6 @@ impl SettingsView {
         })
         .detach();
 
-        let connect_name = cx.new(|cx| Input::new("settings-spotify-connect-name", cx).compact());
-        let custom = settings.read(cx).spotify_connect_custom_name().to_owned();
-        connect_name.update(cx, |input, cx| input.set_text(custom, cx));
-        cx.observe(&connect_name, |this, input, cx| {
-            let text = input.read(cx).text().to_owned();
-            this.settings.update(cx, |settings, cx| {
-                settings.set_spotify_connect_custom_name(text, cx)
-            });
-        })
-        .detach();
-
         let cover_server =
             cx.new(|cx| Input::new("settings-discord-cover-server-hint", cx).compact());
         let typed = settings.read(cx).discord_cover_server().to_owned();
@@ -542,7 +523,6 @@ impl SettingsView {
             selected_libraries,
             library_draft: Vec::new(),
             library_account: None,
-            connect_name,
             cover_server,
             languages,
             typefaces,
@@ -1005,7 +985,6 @@ impl SettingsView {
                 t!("settings-launch-at-login"),
                 t!("settings-launch-at-login-detail"),
             ),
-            Slot::Provider => (t!("settings-provider"), t!("settings-provider-detail")),
             Slot::Panels => (t!("panels-customize"), t!("settings-panels-detail")),
             Slot::RowSize => (t!("settings-row-size"), t!("settings-row-size-detail")),
             Slot::Language => (t!("settings-language"), t!("settings-language-detail")),
@@ -1250,32 +1229,6 @@ impl SettingsView {
                 t!("settings-romanized-lyrics"),
                 t!("settings-romanized-lyrics-detail"),
             ),
-            Slot::LyricsForLocal => (
-                t!("settings-lyrics-for-local-files"),
-                t!("settings-lyrics-for-local-files-detail"),
-            ),
-            Slot::SpotifyConnect => match () {
-                () if connect::jellyfin(cx) => (
-                    t!("settings-jellyfin-remote"),
-                    t!("settings-jellyfin-remote-detail"),
-                ),
-                () if connect::youtube(cx) => (
-                    t!("settings-youtube-cast"),
-                    t!("settings-youtube-cast-detail"),
-                ),
-                () => (
-                    t!("settings-spotify-connect"),
-                    t!("settings-spotify-connect-detail"),
-                ),
-            },
-            Slot::SpotifyConnectName => (
-                t!("settings-spotify-connect-name"),
-                t!("settings-spotify-connect-name-detail"),
-            ),
-            Slot::SpotifyConnectCustom => (
-                t!("settings-spotify-connect-custom"),
-                t!("settings-spotify-connect-custom-detail"),
-            ),
             Slot::SessionsButton => (t!("settings-sessions-button"), SharedString::default()),
             Slot::Discord => (
                 t!("settings-discord"),
@@ -1346,7 +1299,6 @@ impl SettingsView {
         match slot {
             Slot::Startup => self.startup_row(cx),
             Slot::LaunchAtLogin => self.launch_at_login_row(cx),
-            Slot::Provider => self.provider_row(cx),
             Slot::Panels => self.panels_row(cx),
             Slot::RowSize => self.row_size_row(cx),
             Slot::Language => self.language_row(cx),
@@ -1422,10 +1374,6 @@ impl SettingsView {
             Slot::Lyrics => self.lyrics_row(cx),
             Slot::Karaoke => self.karaoke_lyrics_row(cx),
             Slot::Romanized => self.romanized_lyrics_row(cx),
-            Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
-            Slot::SpotifyConnect => self.spotify_connect_row(cx),
-            Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),
-            Slot::SpotifyConnectCustom => self.spotify_connect_custom_row(cx),
             Slot::SessionsButton => self.sessions_button_row(cx),
             Slot::Discord => self.discord_card(window, cx),
             Slot::DiscordOptions => self.discord_options(cx),

@@ -269,7 +269,7 @@ impl SettingsView {
     /// The stored choice names itself without asking the server, so the row is never blank
     /// waiting on a network answer.
     pub(super) fn subsonic_library_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let value: SharedString = match self.selected_libraries.as_slice() {
+        let value: SharedString = match self.session.read(cx).chosen_libraries().as_slice() {
             [] => t!("settings-subsonic-library-all"),
             [library] => library_name(library),
             several => t!("settings-subsonic-library-several", count = several.len()),

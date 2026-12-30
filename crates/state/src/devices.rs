@@ -1020,8 +1020,6 @@ impl Devices {
                 .is_some_and(soloist::ready_for)
         {
             Mode::Observe
-        } else if !settings.spotify_connect() {
-            Mode::Off
         } else {
             Mode::Publish
         };

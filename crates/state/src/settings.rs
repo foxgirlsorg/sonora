@@ -1064,7 +1064,7 @@ impl Default for Lyrics {
             // Kugou, NetEase and Genius, the last three, start switched off.
             sources: {
                 // sorted, as switching a source keeps them
-                let mut sources: Vec<String> = LYRICS_SOURCES[..9]
+                let mut sources: Vec<String> = LYRICS_SOURCES[..3]
                     .iter()
                     .map(|name| name.to_string())
                     .collect();
@@ -4292,20 +4292,7 @@ mod tests {
         let mut values: Values = serde_json::from_str("{}").unwrap();
         assert_eq!(
             values.lyrics.priority,
-            [
-                LOCAL,
-                "Subsonic",
-                "Jellyfin",
-                "Plex",
-                "Unison",
-                "Apple Music",
-                "Spotify",
-                "YouTube Music",
-                "LrcLib",
-                "Kugou",
-                "NetEase",
-                "Genius"
-            ]
+            ["Subsonic", "Unison", "LrcLib", "Kugou", "NetEase", "Genius"]
             .map(str::to_owned)
         );
         assert_eq!(
