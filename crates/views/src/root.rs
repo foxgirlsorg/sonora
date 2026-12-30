@@ -12,7 +12,7 @@ use music::features::Playcounts;
 use router::{Destination, LibraryTab, NavigationEvent, back, forward, navigate};
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
-    Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
+    Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT,
     Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -840,7 +840,7 @@ impl Root {
                 let session = Sonora::global(cx).session.clone();
                 let streaming = shelf(Shelf::Streaming);
                 let local = shelf(Shelf::Local);
-                Box::new(move |cx| session.read(cx).scanning() || streaming(cx) || local(cx))
+                Box::new(move |cx| streaming(cx) || local(cx))
             }
             Destination::Album(_) => {
                 let detail = self.screens.album_detail.clone()?;
@@ -1146,9 +1146,6 @@ impl Root {
                 self.ambient.update(cx, |ambient, _| ambient.enter());
             }
         }
-        // Leaving settings is what clears the note about the last scan, so every move tells it.
-        let settings = destination.in_settings();
-        Scan::global(cx).update(cx, |scan, cx| scan.viewing_settings(settings, cx));
         let home = matches!(destination, Destination::Home);
         self.screens
             .home

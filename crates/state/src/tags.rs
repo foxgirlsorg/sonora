@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, SharedString, Task};
 use music::features::TagEditing;
-use music::{ScanDepth, Track, TrackId, TrackTags};
+use music::{Track, TrackId, TrackTags};
 
 use crate::{AppSettings, Io, Library, Outcome, Session, Shelf, Target, Toasts, join};
 
@@ -112,9 +112,7 @@ impl Tags {
         let io = self.io.clone();
         let name = tags.title.clone();
         let target = Some(Target::Song(SharedString::from(id.to_string())));
-        let has_local_folder = !self.session.read(cx).local_paths().is_empty();
         let keep_dates = self.settings.read(cx).keep_tag_dates();
-        let library = self.library.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
             let written = join(io.spawn(async move {
                 editor?
@@ -128,11 +126,6 @@ impl Tags {
                 match written {
                     Ok(()) => {
                         this.track = None;
-                        if has_local_folder {
-                            library.update(cx, |library, cx| {
-                                library.rescan_local(ScanDepth::Quick, cx)
-                            });
-                        }
                         Toasts::linked(Outcome::Done, "toast-tags-saved", name, target, cx);
                     }
                     Err(error) => {

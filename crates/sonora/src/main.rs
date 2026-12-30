@@ -126,13 +126,6 @@ fn main() -> ExitCode {
         let providers: Vec<Arc<dyn music::MusicProvider>> = vec![
             Arc::new(subsonic::SubsonicProvider::new()),
         ];
-        let local_provider: Arc<dyn music::MusicProvider> = Arc::new(local::LocalProvider::new(
-            dirs::cache_dir()
-                .unwrap_or_else(std::env::temp_dir)
-                .join("sonora"),
-            database.clone(),
-            storage::Cache::standard(),
-        ));
         let lyrics_http = music::tls::client();
         let lyrics: Vec<Arc<dyn LyricsProvider>> = vec![
             Arc::new(subsonic::SubsonicLyrics::new()),
@@ -143,7 +136,7 @@ fn main() -> ExitCode {
             Arc::new(lyric_sources::netease::NetEase::new(lyrics_http.clone())),
             Arc::new(lyric_sources::genius::Genius::new(lyrics_http)),
         ];
-        state::init(cx, io, database, providers, local_provider, lyrics);
+        state::init(cx, io, database, providers, lyrics);
         #[cfg(target_os = "windows")]
         state::install_rounded_window_hook(set_corner_preference, cx);
         #[cfg(target_os = "macos")]
@@ -259,37 +252,16 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Opens what a launch or a hand-off passed: a provider's link opens on that provider, and
-/// anything else is read as a file to play. The first batch of an open starts playing at once,
-/// later batches of the same open join its queue. An address no provider knows is refused with
-/// a toast rather than tried as a file.
+/// Opens the provider links a launch or a hand-off passed. Anything else is refused with a toast.
 fn follow(items: &[String], tail: bool, cx: &mut App) {
     if !tail {
         show_window(cx);
     }
     let links = Sonora::global(cx).links.clone();
-    let mut paths: Vec<PathBuf> = Vec::new();
     for item in items {
-        if links.update(cx, |links, cx| links.open(item, cx)) {
-            continue;
+        if !links.update(cx, |links, cx| links.open(item, cx)) {
+            Toasts::show(Outcome::Failed, "toast-link-unreadable", cx);
         }
-        match cli::item::is_address(item) {
-            true => Toasts::show(Outcome::Failed, "toast-link-unreadable", cx),
-            false => paths.push(cli::item::local_path(item)),
-        }
-    }
-    if !tail
-        && !paths.is_empty()
-        && Sonora::global(cx)
-            .settings
-            .read(cx)
-            .now_playing_on_file_open()
-    {
-        router::navigate(Destination::Fullscreen, cx);
-    }
-    if !paths.is_empty() {
-        let playback = Sonora::global(cx).playback.clone();
-        playback.update(cx, |playback, cx| playback.open_paths(paths, tail, cx));
     }
 }
 

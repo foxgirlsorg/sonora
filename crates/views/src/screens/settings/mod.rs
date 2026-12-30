@@ -14,7 +14,7 @@ use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Equalizer, Io, Outputs, Playback, Scan, Session,
+    AppSettings, Contributors, Equalizer, Io, Outputs, Playback, Session,
     SessionState, Sleep, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
@@ -82,11 +82,9 @@ const STORAGE_POLL: Duration = Duration::from_secs(2);
 enum Slot {
     Accounts,
     AccountsLink,
-    LocalFolder,
     /// The row that opens the radio stations page, saying how many stations there are.
     RadioLink,
     SubsonicLibrary,
-    Folders,
     /// The radio stations page's list with its add, import and export buttons.
     Stations,
     Theme,
@@ -403,8 +401,6 @@ impl SettingsView {
             this.remeasure(cx)
         })
         .detach();
-        cx.observe(&Scan::global(cx), |this, _, cx| this.remeasure(cx))
-            .detach();
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<ui::WindowBlur>(|this, cx| this.remeasure(cx))
@@ -825,7 +821,6 @@ impl SettingsView {
             SettingsPage::About => self.about_groups(),
             SettingsPage::Keybinds => self.keybinds_groups(),
             SettingsPage::LyricsSources => self.lyrics_sources_groups(),
-            SettingsPage::MusicFolders => self.music_folders_groups(),
             SettingsPage::RadioStations => self.radio_stations_groups(),
             SettingsPage::Accounts => self.accounts_page_groups(cx),
         }
@@ -968,7 +963,7 @@ impl SettingsView {
     /// of searches.
     fn slot_meta(&self, slot: Slot, cx: &App) -> Option<(SharedString, SharedString)> {
         let meta = match slot {
-            Slot::Folders | Slot::Stations | Slot::AccountsLink => return None,
+            Slot::Stations | Slot::AccountsLink => return None,
             Slot::Startup => (t!("settings-startup"), t!("settings-startup-detail")),
             Slot::LaunchAtLogin => (
                 t!("settings-launch-at-login"),
@@ -995,13 +990,6 @@ impl SettingsView {
                 let names = self.account_words(cx);
                 (t!("settings-accounts"), format!("{detail} {names}").into())
             }
-            Slot::LocalFolder => (
-                t!("settings-music-folders"),
-                match self.session.read(cx).local_paths().is_empty() {
-                    true => t!("settings-local-folder-empty"),
-                    false => SharedString::default(),
-                },
-            ),
             Slot::RadioLink => (
                 t!("settings-radio-stations"),
                 t!("settings-radio-stations-detail"),
@@ -1295,9 +1283,7 @@ impl SettingsView {
             Slot::TaskbarProgress => self.taskbar_progress_row(cx),
             Slot::Accounts => div().into_any_element(),
             Slot::AccountsLink => self.accounts_link_row(cx),
-            Slot::LocalFolder => self.local_folder_row(cx),
             Slot::SubsonicLibrary => self.subsonic_library_row(cx),
-            Slot::Folders => self.folders(cx),
             Slot::RadioLink => self.radio_link_row(cx),
             Slot::Stations => self.stations(cx),
             Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),

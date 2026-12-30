@@ -8,9 +8,9 @@ use gpui::{
     SharedString, WeakEntity, Window, div, px, relative, svg,
 };
 use i18n::t;
-use music::{AccountChoices, ScanDepth, SignIn, SignInPrompt};
+use music::{AccountChoices, SignIn, SignInPrompt};
 use router::{Destination, SettingsPage, navigate};
-use state::{Failure, Outcome, Scan, SessionState, Sonora, Source, Toast, Toasts};
+use state::{Failure, Outcome, SessionState, Sonora, Source, Toast, Toasts};
 use ui::{
     ActiveTheme as _, Avatar, Button, Checkbox, ClippedText, HoverFade, Initials, LEADING, Label,
     MenuItem, Modal, Picker, Radio, Room, Skeleton, Text, Theme, mix,
@@ -19,7 +19,6 @@ use ui::{
 use super::rows::DashedOutline;
 use super::{Group, SettingsView, Slot};
 use crate::shared::device_code::device_code;
-use crate::shared::local;
 use crate::shared::marks::ProviderMark;
 use crate::shared::popups::{AccountPicker, CookiePrompt, CredentialsPrompt};
 use crate::shared::row_button::RowButton as _;
@@ -45,7 +44,6 @@ const UNUSED_MARK: f32 = 0.3;
 /// How many buttons tall the sign-in choice stands, however few it lists.
 const CHOICES: f32 = 3.;
 /// What the offline card answers to, where a provider card answers to its slug.
-const OFFLINE: &str = "offline";
 
 /// What a row does when it is clicked.
 pub(super) type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -81,10 +79,6 @@ pub(super) struct Account {
 /// One card of the streaming services page, in the order `Session::sources` lists them.
 pub(super) enum Card {
     Account(Box<Account>),
-    /// The offline card, with whether it is in use or the one just picked while it loads.
-    Offline {
-        active: bool,
-    },
 }
 
 /// The settings view, for the account menu to add a server through from outside the page.
@@ -128,7 +122,6 @@ impl SettingsView {
         let cards = self.account_cards(cx);
         let faint = theme.muted_foreground.opacity(UNUSED_MARK);
         let current = cards.iter().find_map(|card| match card {
-            Card::Offline { active: true } => Some(t!("login-offline-title")),
             Card::Account(account) if account.active => Some(match account.guest {
                 true => t!("login-guest-title"),
                 false => SharedString::from(account.name),
@@ -145,13 +138,6 @@ impl SettingsView {
                         (false, false) => faint,
                     };
                     (ProviderMark::of(account.slug).logo(), color)
-                }
-                Card::Offline { active } => {
-                    let color = match active {
-                        true => theme.foreground,
-                        false => faint,
-                    };
-                    (crate::shared::blend::LOCAL_MARK, color)
                 }
             })
             .map(|(logo, color)| {
@@ -172,10 +158,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn music_folders_groups(&self) -> Vec<Group> {
-        vec![Group::untitled().rows([Slot::Folders])]
-    }
-
     pub(super) fn profile(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;
@@ -188,7 +170,6 @@ impl SettingsView {
             .find(|info| info.active)
             .map(|info| info.name.to_string());
 
-        let offline = self.session.read(cx).local_only();
 
         div()
             .flex()
@@ -200,7 +181,6 @@ impl SettingsView {
                         .size(px(64.))
                         .into_any_element(),
                     None => Initials::new(profile.display_name.clone(), px(64.))
-                        .when(offline, |this| this.icon(crate::shared::blend::LOCAL_MARK))
                         .into_any_element(),
                 },
                 _ => Skeleton::new().size(px(64.)).circle().into_any_element(),
@@ -227,10 +207,6 @@ impl SettingsView {
                                     provider = provider,
                                     account = &profile.id
                                 ),
-                                // an offline run names the folders it plays rather than an id
-                                None if self.session.read(cx).local_only() => SharedString::from(
-                                    self.session.read(cx).local_paths().join(", "),
-                                ),
                                 None => SharedString::from(profile.id.clone()),
                             };
                             div()
@@ -247,22 +223,6 @@ impl SettingsView {
                         _ => Skeleton::new().w(px(90.)).h(px(10.)).into_any_element(),
                     }),
             )
-    }
-
-    /// The row that opens the music folders page, saying how many folders it watches.
-    pub(super) fn local_folder_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let paths = self.session.read(cx).local_paths().len();
-        let value = match paths {
-            0 => t!("settings-local-folder-empty"),
-            count => t!("settings-local-folder-count", count = count),
-        };
-
-        Button::new("music-folders")
-            .label(t!("settings-music-folders"))
-            .detail(value)
-            .drill(cx)
-            .on_click(|_, _, cx| navigate(Destination::Settings(SettingsPage::MusicFolders), cx))
-            .into_any_element()
     }
 
     /// The row that opens the Subsonic library picker, saying which library the account reads.
@@ -603,192 +563,6 @@ impl SettingsView {
         .on_dismiss(cx.listener(|this, _, _, cx| this.close_library_picker(cx)))
     }
 
-    /// The music folders page's list: one row per watched folder with its remove button, then
-    /// the row that adds a folder or scans them again, with how the last scan went.
-    pub(super) fn folders(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let paths = self.session.read(cx).local_paths();
-
-        let add = local::choose_button("add-local-folder")
-            .label(t!("settings-add-folder"))
-            .icon("icons/folder-plus.svg")
-            .small()
-            .primary();
-
-        let scan = Scan::global(cx).read(cx);
-        let scanning = scan.progress();
-        // Until the walk is over there is no total to be a fraction of, and on a network share
-        // that is the longest part, so it says so rather than showing nothing.
-        let note = match (scanning, scan.done()) {
-            (Some(progress), _) => Some(match progress.percent() {
-                Some(percent) => t!("unit-percent", value = percent),
-                None => t!("settings-scan-walking"),
-            }),
-            (None, Some(took)) => Some(t!("settings-scan-done", seconds = text::lapsed(took))),
-            (None, None) => None,
-        };
-
-        let rescan = (!paths.is_empty()).then(|| {
-            [
-                Button::new("update-local-metadata")
-                    .label(t!("settings-update-metadata"))
-                    .icon("icons/file-music.svg")
-                    .tooltip("settings-update-metadata-tooltip")
-                    .small()
-                    .outline()
-                    .disabled(scanning.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.rescan_local_folder(ScanDepth::Changed, cx)
-                    })),
-                Button::new("rescan-local-folder")
-                    .label(t!("settings-rescan"))
-                    .icon("icons/refresh-cw.svg")
-                    .tooltip("settings-rescan-tooltip")
-                    .small()
-                    .outline()
-                    .disabled(scanning.is_some())
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.rescan_local_folder(ScanDepth::Full, cx)),
-                    ),
-            ]
-        });
-
-        let count = paths.len();
-        let items = paths
-            .into_iter()
-            .enumerate()
-            .map(|(index, path)| Self::local_folder_item((index, count), path, cx))
-            .collect::<Vec<_>>();
-        let list = (!items.is_empty()).then(|| {
-            div()
-                .id("local-folders")
-                .role(Role::List)
-                .aria_label(t!("settings-music-folders"))
-                .flex()
-                .flex_col()
-                .children(items)
-        });
-        let empty = list.is_none().then(|| {
-            Label::new(t!("settings-local-folder-none"))
-                .spoken("local-folders-empty")
-                .flex()
-                .items_center()
-                .h(theme.metrics.list_row)
-                .text_color(theme.muted_foreground)
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .children(list)
-            .children(empty)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_wrap()
-                    .min_h(theme.metrics.list_row)
-                    .child(add)
-                    .children(rescan.into_iter().flatten())
-                    .child(div().flex_1())
-                    .children(note.map(|note| {
-                        Label::new(note)
-                            .spoken("local-folders-scan")
-                            .flex_none()
-                            .text_color(theme.muted_foreground)
-                            .text_size(theme.text(Text::Label))
-                    })),
-            )
-            .into_any_element()
-    }
-
-    /// One watched folder, placed by its index and the list's length: its path with a button that
-    /// opens it in the file manager, and the button that stops watching it.
-    fn local_folder_item(
-        (index, count): (usize, usize),
-        path: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = *cx.theme();
-
-        div()
-            .id(SharedString::from(format!("local-folder-item-{path}")))
-            .role(Role::ListItem)
-            .aria_label(path.clone())
-            .aria_position_in_set(index + 1)
-            .aria_size_of_set(count)
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .h(theme.metrics.list_row)
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(ClippedText::new("path", path.clone())),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("open-local-folder-{path}")))
-                            .ghost()
-                            .icon("icons/folder-open.svg")
-                            .size_8()
-                            .px_0()
-                            .flex_none()
-                            .tooltip("settings-open-folder")
-                            .tint(theme.muted_foreground)
-                            .on_click({
-                                let path = path.clone();
-                                move |_, _, _| {
-                                    if let Err(error) = open::that_detached(&path) {
-                                        log::warn!("settings: cannot open {path}: {error}");
-                                    }
-                                }
-                            }),
-                    ),
-            )
-            .child(
-                Button::new(SharedString::from(format!("remove-local-folder-{path}")))
-                    .ghost()
-                    .icon("icons/trash-2.svg")
-                    .size_8()
-                    .px_0()
-                    .tooltip("settings-remove-folder")
-                    .tint(theme.muted_foreground)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.remove_local_folder(path.clone(), cx)
-                    })),
-            )
-            .into_any_element()
-    }
-
-    /// Scans the music folders again at `depth`, a scan the user asked for and whose time the
-    /// page reports.
-    pub(super) fn rescan_local_folder(&mut self, depth: ScanDepth, cx: &mut Context<Self>) {
-        Scan::global(cx).update(cx, |scan, _| scan.asked());
-        Sonora::global(cx)
-            .library
-            .clone()
-            .update(cx, |library, cx| library.rescan_local(depth, cx));
-    }
-
-    pub(super) fn remove_local_folder(&mut self, path: String, cx: &mut Context<Self>) {
-        Sonora::global(cx)
-            .library
-            .clone()
-            .update(cx, |library, cx| {
-                library.remove_local_folder(PathBuf::from(path), cx)
-            });
-    }
-
     /// The cards as plain data, shared by the row, its height and its search entry, so the three
     /// never disagree about what is shown. The accounts of one provider share a card.
     pub(super) fn account_cards(&self, cx: &App) -> Vec<Card> {
@@ -811,7 +585,6 @@ impl SettingsView {
             None => info.active && !signed_out && !offline,
         };
         let mut groups: Vec<Vec<state::ProviderInfo>> = Vec::new();
-        let local: Option<Card> = None;
         for source in session.sources() {
             match source {
                 Source::Account(info) => {
@@ -863,7 +636,6 @@ impl SettingsView {
                     error,
                 })))
             })
-            .chain(local)
             .collect()
     }
 
@@ -875,7 +647,6 @@ impl SettingsView {
             .iter()
             .map(|card| match card {
                 Card::Account(account) => account.name.to_string(),
-                Card::Offline { .. } => t!("login-offline-title").to_string(),
             })
             .collect();
         names.push(t!("login-guest-title").to_string());
@@ -893,7 +664,6 @@ impl SettingsView {
             .enumerate()
             .map(|(place, card)| match card {
                 Card::Account(account) => self.account_card(*account, pending, (place, count), cx),
-                Card::Offline { active } => self.offline_card(active, pending, (place, count), cx),
             })
             .collect();
         let columns = match super::Layout::of(window, cx).room() {
@@ -1027,56 +797,6 @@ impl SettingsView {
             offer,
             press: press.filter(|_| !pending),
             error,
-            place,
-        }
-        .into_any_element()
-    }
-
-    /// The offline card, which plays only the music folders and keeps every account stored.
-    /// Picking it with no folder chosen asks for one first, and its sign out button leaves it
-    /// for the sign-in screen.
-    pub(super) fn offline_card(
-        &self,
-        active: bool,
-        pending: bool,
-        place: (usize, usize),
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let status = active.then(|| t!("settings-provider-current"));
-        let leave = active.then(|| {
-            let slug = self.session.read(cx).local_slug();
-            self.sign_out_button(OFFLINE, slug, pending, cx)
-        });
-        let press: Option<Press> = (!active).then(|| -> Press {
-            Box::new(cx.listener(|this, _, _, cx| {
-                match this.session.read(cx).local_paths().is_empty() {
-                    true => {
-                        this.chosen = None;
-                        local::choose_offline_folder(|_| {}, cx);
-                    }
-                    false => {
-                        this.chosen = Some(OFFLINE);
-                        this.session.update(cx, |session, cx| session.use_local(cx));
-                    }
-                }
-            }))
-        });
-
-        ProviderCard {
-            id: SharedString::from("account-offline"),
-            logo: Some(crate::shared::blend::LOCAL_MARK),
-            brand: cx.theme().foreground,
-            active,
-            stored: true,
-            name: t!("login-offline-title"),
-            status,
-            alert: false,
-            offer: Offer::Choice {
-                tools: Vec::new(),
-                leave,
-            },
-            press: press.filter(|_| !pending),
-            error: None,
             place,
         }
         .into_any_element()

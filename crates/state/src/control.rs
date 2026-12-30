@@ -81,7 +81,6 @@ enum Place {
 
 /// An item to queue, checked on the main thread and fetched on tokio.
 enum Source {
-    Path(PathBuf),
     /// A track already read from the local library, which needs no fetch.
     Track(Box<Track>),
     /// The link as typed, or a name for a local match, for the failure that names it, and what
@@ -595,11 +594,10 @@ impl Control {
         reply: oneshot::Sender<Reply>,
         cx: &mut Context<Self>,
     ) {
-        let local = self.session.read(cx).local_provider();
         let fetch = Io::global(cx).spawn(async move {
             let fetches = sources
                 .into_iter()
-                .map(|source| fetch(source, &local, client.as_ref(), shelf));
+                .map(|source| fetch(source, client.as_ref(), shelf));
             anyhow::Ok(future::try_join_all(fetches).await)
         });
         let key = self.issued;
@@ -808,7 +806,7 @@ impl Control {
     /// artist of the provider signed in now.
     fn source(&self, item: Item, cx: &App) -> Result<Source, Failure> {
         let link = match item {
-            Item::Path(path) => return Ok(Source::Path(path)),
+            Item::Path(path) => return Err(Failure::Unreadable(path.display().to_string())),
             Item::Link(link) => link,
             // `queue` finds a search or local matches before anything reaches here
             Item::Search { .. } | Item::Local { .. } => return Err(Failure::Malformed),
@@ -1294,49 +1292,14 @@ fn local_source(hit: Hit) -> Option<Source> {
     }
 }
 
-/// The tracks a checked item stands for. A file is read by the local provider, a link
+/// The tracks a checked item stands for. A link is
 /// fetched through `client`, the provider of `shelf` it belongs to.
 async fn fetch(
     source: Source,
-    local: &Arc<dyn MusicProvider>,
     client: Option<&Arc<dyn MusicApi>>,
     shelf: Shelf,
 ) -> Result<Batch, Missed> {
     let (link, linked) = match source {
-        Source::Path(path) => {
-            let unreadable = || Missed {
-                failure: Failure::Unreadable(path.display().to_string()),
-                error: None,
-            };
-            let provider = local.clone();
-            let read = path.clone();
-            // reading the tags blocks on the disk, which a tokio worker must not
-            let tracks = tokio::task::spawn_blocking(move || {
-                let files = provider
-                    .files_from_playlist(&read)
-                    .or_else(|| provider.files_from_folder(&read))
-                    .unwrap_or_else(|| vec![read.clone()]);
-                files
-                    .iter()
-                    .filter_map(|file| {
-                        let track = provider.track_from_path(file);
-                        if track.is_none() {
-                            log::warn!("local: cannot open {}", file.display());
-                        }
-                        track
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .await
-            .map_err(|_| unreadable())?;
-            if tracks.is_empty() {
-                return Err(unreadable());
-            }
-            return Ok(Batch {
-                tracks,
-                origin: None,
-            });
-        }
         Source::Track(track) => {
             return Ok(Batch {
                 tracks: vec![*track],

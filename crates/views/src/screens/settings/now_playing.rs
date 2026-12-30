@@ -109,11 +109,7 @@ impl SettingsView {
             }));
 
         let row = Row::picker(t!("settings-visualizer"), picker);
-        match self.local_only(cx) {
-            Some(note) => row.warning(note),
-            None => row,
-        }
-        .into_any_element()
+        row.into_any_element()
     }
 
     /// Which views of the fullscreen player draw the visualizer. The menu stays open so several

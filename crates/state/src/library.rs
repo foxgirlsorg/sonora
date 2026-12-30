@@ -16,17 +16,16 @@ use logic::library::{
 };
 use logic::outline::{Filed, Outline, OutlineChange};
 use music::features::{
-    EditableLibrary, FolderEdits, Pins, PlaylistCovers, PlaylistFiles, PlaylistFolders,
+    EditableLibrary, FolderEdits, Pins, PlaylistCovers, PlaylistFolders,
     PlaylistOrder, PlaylistVisibility, SmartPlaylists, SongArrival,
 };
 use music::{
-    Album, Arrival, Catalog, Feature, ImportedPlaylist, ItemId, MediaKind, MusicApi, Page, Pages,
-    PinTargetKind, Playlist, PlaylistDetail, SavedArtist, ScanDepth, Shape, Track, TrackId,
+    Album, Arrival, Catalog, Feature, ItemId, MediaKind, MusicApi, Page, Pages,
+    PinTargetKind, Playlist, PlaylistDetail, SavedArtist, Shape, Track, TrackId,
 };
 use tokio::sync::{Semaphore, oneshot};
 use tokio::task::AbortHandle;
 
-use crate::session::folder_name;
 use crate::{
     Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, join, mosaic,
 };
@@ -1999,27 +1998,6 @@ impl Library {
             .map(|problem| problem.reason.as_str())
     }
 
-    pub fn add_local_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.add_local_folder(path, cx));
-    }
-
-    pub fn add_local_folders(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.add_local_folders(paths, cx));
-    }
-
-    pub fn remove_local_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.remove_local_folder(&path, cx));
-    }
-
-    /// Reads the local folders again, trusting as much of the last scan as `depth` allows.
-    pub fn rescan_local(&mut self, depth: ScanDepth, cx: &mut Context<Self>) {
-        self.session
-            .update(cx, |session, cx| session.rescan_local(depth, cx));
-    }
-
     pub fn hide_local_tracks(&mut self, ids: &[TrackId], cx: &mut Context<Self>) {
         if ids.is_empty() {
             return;
@@ -2678,95 +2656,6 @@ impl Library {
                 }
                 Err(()) => on_done(this, false, cx),
             },
-            cx,
-        );
-    }
-
-    /// Reads the M3U playlist at `path`, or gathers the folder at `path`, into a new local
-    /// playlist named after what was picked. The toast says how many songs were left out for not
-    /// being in the library, and nothing is made when none of them is.
-    ///
-    /// A folder the library does not scan holds no songs it knows, so it is refused by name
-    /// rather than reported empty, and the toast offers to add it as a music folder.
-    pub fn import_playlist(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if path.is_dir() && !self.session.read(cx).scans(&path) {
-            let session = self.session.clone();
-            let folder = path.clone();
-            Toasts::post(
-                Toast::new(Outcome::Failed, "toast-playlist-folder-unscanned")
-                    .name(folder_name(&path))
-                    .action("settings-add-folder", move |cx| {
-                        session.update(cx, |session, cx| {
-                            session.add_local_folder(folder.clone(), cx)
-                        });
-                    }),
-                cx,
-            );
-            return;
-        }
-        let files = self.feature::<dyn PlaylistFiles>(Shelf::Local, cx);
-        self.mutate_playlist(
-            PlaylistMutation {
-                action: "import playlist",
-                done: None,
-                name: None,
-                target: None,
-                invalidated: Vec::new(),
-                shelf: Shelf::Local,
-            },
-            move |_| async move {
-                files
-                    .context("this provider cannot import playlist files")?
-                    .import_playlist(&path)
-                    .await
-            },
-            |this, imported, cx| {
-                let ImportedPlaylist {
-                    playlist,
-                    name,
-                    skipped,
-                } = imported;
-                let Some(playlist) = playlist else {
-                    Toasts::about(Outcome::Failed, "toast-playlist-import-empty", name, cx);
-                    return;
-                };
-                let target = Some(Target::Playlist(SharedString::from(playlist.id.text())));
-                let key = match skipped {
-                    0 => "toast-playlist-imported",
-                    _ => "toast-playlist-imported-partly",
-                };
-                this.insert_playlist(playlist, cx);
-                Toasts::post(
-                    Toast::new(Outcome::Done, key)
-                        .name(name)
-                        .count(skipped)
-                        .target(target),
-                    cx,
-                );
-            },
-            cx,
-        );
-    }
-
-    /// Writes a local playlist to `path` as M3U8.
-    pub fn export_playlist(&mut self, id: ItemId, path: PathBuf, cx: &mut Context<Self>) {
-        let files = self.feature::<dyn PlaylistFiles>(Shelf::of(&id), cx);
-        self.mutate_playlist(
-            PlaylistMutation {
-                action: "export playlist",
-                done: Some("toast-playlist-exported"),
-                name: None,
-                target: None,
-                invalidated: Vec::new(),
-                shelf: Shelf::of(&id),
-            },
-            move |_| async move {
-                files
-                    .context("this provider cannot export playlist files")?
-                    .export_playlist(id.as_str(), &path)
-                    .await
-            },
-            |_, (), _| {},
             cx,
         );
     }
@@ -4738,18 +4627,13 @@ impl Library {
     /// second read of the whole library beside it. A rescan goes ahead at once, since it replaces
     /// the scan under way.
     pub fn reload(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
-        let rescan = shelf == Shelf::Local && !self.session.read(cx).local_paths().is_empty();
-        if !rescan && self.held(shelf).loading() {
+        if self.held(shelf).loading() {
             self.refresh_after_load(shelf, cx);
             return;
         }
         self.held_mut(shelf).stale.clear();
         match shelf {
             Shelf::Streaming => self.sync_pin_targets(cx),
-            Shelf::Local if !self.session.read(cx).local_paths().is_empty() => {
-                self.rescan_local(ScanDepth::Refresh, cx);
-                return;
-            }
             Shelf::Local => {}
         }
         self.load(shelf, cx);

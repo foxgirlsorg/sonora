@@ -25,7 +25,6 @@ use ui::{
 use crate::shared::blend::LOCAL_MARK;
 use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
-use crate::shared::local;
 use crate::shared::marks::ProviderMark;
 use crate::shared::pins::Pinned as _;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
@@ -1420,11 +1419,6 @@ fn playlist_menu(
                         }
                     }),
             ])
-            .chain(imported.then(|| {
-                MenuItem::new("export-playlist", t!("menu-export-playlist"))
-                    .icon("icons/square-arrow-out-up-right.svg")
-                    .on_click(move |_, _, cx| local::export_playlist(playlist.clone(), cx))
-            }))
             .collect(),
         false => Vec::new(),
     };

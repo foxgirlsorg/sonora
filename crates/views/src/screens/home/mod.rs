@@ -176,12 +176,6 @@ impl HomeView {
 impl Render for HomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.read(cx);
-        if session.local_only() && session.local_paths().is_empty() && !session.scanning() {
-            return div()
-                .size_full()
-                .child(crate::shared::local::unconfigured("home-local-folder", cx))
-                .into_any_element();
-        }
         if let Some(failure) = self.failure(cx) {
             return div()
                 .id("home-failure")

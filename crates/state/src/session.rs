@@ -1,6 +1,4 @@
-use std::collections::HashMap;
 use std::mem::DropGuard;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,14 +11,14 @@ use music::features::{AccountPages, Downloads, Qualities};
 use music::link::Linked;
 use music::{
     Catalog, Features, ItemId, Libraries, Library, MusicApi, MusicProvider, Offer, PlaybackFactory,
-    PromptSink, ProviderSession, ScanDepth, ScanReport, Shape, SignIn, SignInProblem, SignInPrompt,
+    PromptSink, ProviderSession, Shape, SignIn, SignInProblem, SignInPrompt,
     Track, TrackId, UserProfile,
 };
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 
 use crate::settings::AppSettings;
-use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
+use crate::{Io, Network, Outcome, Shelf, Target, Toast, Toasts, join};
 /// How often the sign-in window is asked whether the user is through.
 const WINDOW_POLL: Duration = Duration::from_millis(300);
 
@@ -132,31 +130,7 @@ pub struct Session {
     /// The browser window a `SignInPrompt::Secret` opened, while it is up.
     window: Option<webview::Page>,
     window_task: Option<Task<()>>,
-    /// Whether this run uses only local folders, independently of a stored streaming account.
-    local_only: bool,
-    local_provider: Arc<dyn MusicProvider>,
-    local_folders: Vec<PathBuf>,
-    /// Retains folder ordering across multiple outstanding removal Undo actions.
-    local_order: Vec<PathBuf>,
-    local_client: Option<Arc<dyn MusicApi>>,
-    /// The songs a scan just read, held only until the queue has taken the fresh tags of the
-    /// ones it holds from them, since the library keeps its own copy of every song.
-    local_tracks: HashMap<TrackId, Track>,
-    local_report: ScanReport,
-    local_catalog: Option<Arc<CatalogSource>>,
-    local_playback: Option<Arc<dyn PlaybackFactory>>,
     local_features: Features,
-    local_task: Option<Task<()>>,
-    /// Protects a newer folder selection from a scan that was already finishing when cancelled.
-    local_revision: u64,
-    /// The scan warning for the current folder selection, withdrawn when that selection changes.
-    local_warning: Option<usize>,
-    /// Whether a local scan is under way, so the UI can show its progress.
-    scanning: bool,
-    /// The deepest scan asked for since the last one finished. One of at least `Changed` depth is
-    /// one the user started, so its end is reported, and an automatic rescan that cancels it
-    /// takes the depth and the report over.
-    scan_depth: ScanDepth,
     watch: Option<Task<()>>,
     reconnect: Option<Task<()>>,
     reconnecting: bool,
@@ -172,7 +146,6 @@ impl EventEmitter<SessionEvent> for Session {}
 impl Session {
     pub fn new(
         providers: Vec<Arc<dyn MusicProvider>>,
-        local_provider: Arc<dyn MusicProvider>,
         settings: Entity<AppSettings>,
         io: Io,
         cx: &mut Context<Self>,
@@ -185,7 +158,6 @@ impl Session {
                 std::iter::once(provider).chain(siblings)
             })
             .collect();
-        let local_folders = settings.read(cx).local_folders().to_vec();
         // a further account signed out since leaves its slug behind, and its provider's first
         // account takes over, handing on from there like any account that cannot be opened
         let active = remembered.as_deref().and_then(|remembered| {
@@ -203,7 +175,6 @@ impl Session {
                         .flatten()
                 })
         });
-        let local_playback = local_provider.playback_factory();
         let mut session = Self {
             state: SessionState::SignedOut,
             providers,
@@ -225,21 +196,7 @@ impl Session {
             input: None,
             window: None,
             window_task: None,
-            local_only: false,
-            local_provider,
-            local_order: local_folders.clone(),
-            local_folders,
-            local_client: None,
-            local_tracks: HashMap::new(),
-            local_report: ScanReport::default(),
-            local_catalog: None,
-            local_playback,
             local_features: Features::default(),
-            local_task: None,
-            local_revision: 0,
-            local_warning: None,
-            scanning: false,
-            scan_depth: ScanDepth::Quick,
             watch: None,
             reconnect: None,
             reconnecting: false,
@@ -248,7 +205,6 @@ impl Session {
             libraries_task: None,
         };
         session.keep_spares();
-        session.restore_local(cx);
         session
     }
 
@@ -260,17 +216,14 @@ impl Session {
         self.client.clone()
     }
 
-    /// Whether Offline was selected as the music source. Streaming accounts remain stored.
+    /// There is no local-only run, so this is never true.
     pub fn local_only(&self) -> bool {
-        self.local_only
+        false
     }
 
     /// The library shown by the main Library page and searched in this run.
     pub fn primary_shelf(&self) -> Shelf {
-        match self.local_only {
-            true => Shelf::Local,
-            false => Shelf::Streaming,
-        }
+        Shelf::Streaming
     }
 
     /// The source for browsing and searching, without exposing a concrete provider.
@@ -278,60 +231,24 @@ impl Session {
         self.client_of(self.primary_shelf())
     }
 
-    /// Starts a local-only run and remembers it without opening a streaming session.
-    pub fn use_local(&mut self, cx: &mut Context<Self>) {
-        self.release(cx);
-        self.active = None;
-        self.local_only = true;
-        self.settings.update(cx, |settings, cx| {
-            settings.set_provider(Some(self.local_slug()), cx);
-        });
-        self.state = SessionState::SignedIn(self.local_profile());
-        cx.notify();
-        cx.emit(SessionEvent::SignedIn);
-    }
-
-    /// The profile an offline run is signed in as.
-    fn local_profile(&self) -> UserProfile {
-        UserProfile {
-            id: self.local_slug().to_owned(),
-            display_name: t!("login-offline-title").to_string(),
-            avatar: None,
-        }
-    }
-
-    /// Takes a sign-in started offline back to the offline run it left. That run is still
-    /// loaded, so nothing is released and the queue keeps playing.
-    fn back_to_local(&mut self, cx: &mut Context<Self>) {
-        self.state = SessionState::SignedIn(self.local_profile());
-        cx.notify();
-    }
-
     pub fn playback(&self) -> Option<Arc<dyn PlaybackFactory>> {
         self.playback.clone()
     }
 
     pub fn local_client(&self) -> Option<Arc<dyn MusicApi>> {
-        self.local_client.clone()
+        None
     }
 
-    /// Updated metadata for an indexed file, following an exact move when its old path is gone.
-    pub(crate) fn refreshed_local_track(&self, id: &TrackId) -> Option<&Track> {
-        self.local_tracks.get(id).or_else(|| {
-            let moved = self
-                .local_report
-                .moved
-                .iter()
-                .find(|(from, _)| id == from.as_str())?;
-            self.local_tracks.get(&TrackId::from(moved.1.as_str()))
-        })
+    /// No files are indexed, so there is never fresher metadata.
+    pub(crate) fn refreshed_local_track(&self, _id: &TrackId) -> Option<&Track> {
+        None
     }
 
     /// The client serving a shelf, if that shelf has a provider right now.
     pub fn client_of(&self, shelf: Shelf) -> Option<Arc<dyn MusicApi>> {
         match shelf {
             Shelf::Streaming => self.client.clone(),
-            Shelf::Local => self.local_client.clone(),
+            Shelf::Local => None,
         }
     }
 
@@ -345,26 +262,17 @@ impl Session {
 
     pub(crate) fn catalog(&self, shelf: Shelf) -> Option<Arc<CatalogSource>> {
         match shelf {
-            Shelf::Local => self.local_catalog.clone(),
+            Shelf::Local => None,
             Shelf::Streaming => self.catalog.clone(),
         }
     }
 
     pub fn local_playback(&self) -> Option<Arc<dyn PlaybackFactory>> {
-        self.local_playback.clone()
-    }
-
-    /// The local provider itself, so a file can be read as a track without waiting for
-    /// a scan: an explorer open may point outside every configured folder.
-    pub fn local_provider(&self) -> Arc<dyn MusicProvider> {
-        self.local_provider.clone()
+        None
     }
 
     pub fn local_paths(&self) -> Vec<String> {
-        self.local_folders
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
+        Vec::new()
     }
 
     /// Every account slot worth showing, the accounts of one provider together and in the order
@@ -518,9 +426,6 @@ impl Session {
     /// Whether a browser window matters right now: the current provider signs in through one,
     /// or no account is stored yet and the sign-in screen offers every provider.
     pub fn wants_browser(&self) -> bool {
-        if self.local_only {
-            return false;
-        }
         match self.active {
             Some(index) => self.providers[index].web_sign_in().is_some(),
             None => !self.providers.iter().any(|provider| provider.stored()),
@@ -528,9 +433,6 @@ impl Session {
     }
 
     pub fn forget(&mut self, slug: &str, cx: &mut Context<Self>) {
-        if self.local_only && slug == self.local_slug() {
-            return self.sign_out(cx);
-        }
         let Some(index) = self
             .providers
             .iter()
@@ -563,7 +465,6 @@ impl Session {
             return;
         }
         self.release(cx);
-        self.local_only = false;
         self.active = Some(index);
         self.restore(cx);
     }
@@ -595,7 +496,7 @@ impl Session {
         if !current {
             provider.choose_identity(id)?;
         }
-        let in_use = self.provider_slug() == Some(slug) && !self.local_only;
+        let in_use = self.provider_slug() == Some(slug);
         let signed_in = matches!(self.state, SessionState::SignedIn(_));
         match (in_use, current) {
             (true, true) if signed_in => {}
@@ -616,12 +517,9 @@ impl Session {
         Some(provider.slug())
     }
 
-    /// The scope that owns the saved play queue, including a local-only run.
+    /// The scope that owns the saved play queue.
     pub(crate) fn playback_slug(&self) -> Option<&'static str> {
-        match self.local_only {
-            true => Some(self.local_slug()),
-            false => self.provider_slug(),
-        }
+        self.provider_slug()
     }
 
     /// Builds the active provider's reachability check for execution on tokio.
@@ -646,7 +544,7 @@ impl Session {
     }
 
     pub fn local_slug(&self) -> &'static str {
-        self.local_provider.slug()
+        "local"
     }
 
     /// The providers whose shelves are in use, an account kept offline included.
@@ -654,9 +552,6 @@ impl Session {
         let mut slugs = Vec::new();
         if self.shelf_in_use(Shelf::Streaming) {
             slugs.extend(self.provider_slug());
-        }
-        if self.shelf_in_use(Shelf::Local) {
-            slugs.push(self.local_slug());
         }
         slugs
     }
@@ -668,14 +563,14 @@ impl Session {
             Shelf::Streaming => {
                 self.client.is_some() || matches!(self.state, SessionState::Offline(_))
             }
-            Shelf::Local => self.local_client.is_some(),
+            Shelf::Local => false,
         }
     }
 
     /// The slug of the provider that owns the album, artist, playlist or genre `id`.
     pub fn slug_for(&self, id: &ItemId) -> Option<&'static str> {
         match Shelf::of(id) {
-            Shelf::Local => Some(self.local_provider.slug()),
+            Shelf::Local => Some(self.local_slug()),
             Shelf::Streaming => self.streaming_slug(),
         }
     }
@@ -701,7 +596,7 @@ impl Session {
     /// none, so its address never reaches a service that asks the provider of a track.
     pub fn provider_for(&self, id: &TrackId) -> Option<&dyn MusicProvider> {
         match id {
-            TrackId::Local(_) => Some(self.local_provider.as_ref()),
+            TrackId::Local(_) => None,
             TrackId::Provider(_) => self.active.map(|index| self.providers[index].as_ref()),
             TrackId::Station(_) => None,
         }
@@ -722,7 +617,7 @@ impl Session {
         let SessionState::SignedIn(profile) = &self.state else {
             return None;
         };
-        let signed = !self.local_only && !self.guest() && !profile.id.is_empty();
+        let signed = !self.guest() && !profile.id.is_empty();
         signed.then_some(profile.id.as_str())
     }
 
@@ -733,7 +628,7 @@ impl Session {
             return None;
         };
         let kept = self.features.has::<AccountPages>();
-        let shown = !self.local_only && !self.guest() && kept;
+        let shown = !self.guest() && kept;
         (shown && !profile.id.is_empty()).then_some(profile.id.as_str())
     }
 
@@ -877,9 +772,6 @@ impl Session {
     pub fn restore(&mut self, cx: &mut Context<Self>) {
         if self.is_pending() {
             return;
-        }
-        if self.local_only {
-            return self.use_local(cx);
         }
         self.passed.clear();
         let Some(active) = self.active else {
@@ -1126,9 +1018,6 @@ impl Session {
             cx.notify();
             return;
         }
-        if self.local_only {
-            return self.back_to_local(cx);
-        }
         self.state = SessionState::SignedOut;
         cx.notify();
         cx.emit(SessionEvent::SignedOut);
@@ -1291,12 +1180,6 @@ impl Session {
     }
 
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
-        if self.local_only {
-            self.settings
-                .update(cx, |settings, cx| settings.set_provider(None, cx));
-            self.release(cx);
-            return;
-        }
         let target = self.active.or(self.awaiting);
         let pending = self.awaiting;
         if let Some(awaiting) = pending.filter(|index| Some(*index) != target) {
@@ -1379,15 +1262,12 @@ impl Session {
         self.shape = Shape::Saved;
         self.authenticated = false;
         self.features = Features::default();
-        self.local_only = false;
         self.state = SessionState::SignedOut;
         cx.notify();
         cx.emit(SessionEvent::SignedOut);
     }
 
     fn signed_in(&mut self, session: ProviderSession, index: usize, cx: &mut Context<Self>) {
-        let local = self.local_only;
-        self.local_only = false;
         let location = self.providers[index].location();
         let replaced = self.resume.take().is_some_and(|resume| {
             resume.index != index
@@ -1397,7 +1277,7 @@ impl Session {
                     _ => false,
                 }
         });
-        if local || replaced {
+        if replaced {
             self.drop_previous_session(cx);
         }
         self.active = Some(index);
@@ -1567,9 +1447,6 @@ impl Session {
             cx.notify();
             return;
         }
-        if self.local_only {
-            return self.back_to_local(cx);
-        }
         if restoring && failure.offline() && self.stored_active() {
             log::warn!("session: the account could not be reached, carrying on offline");
             return self.carry_on_offline(failure, cx);
@@ -1583,273 +1460,4 @@ impl Session {
         cx.emit(SessionEvent::SignedOut);
     }
 
-    fn restore_local(&mut self, cx: &mut Context<Self>) {
-        if self.local_folders.is_empty() {
-            return;
-        }
-        self.rescan_local(ScanDepth::Quick, cx);
-    }
-
-    /// Whether the local library scans `path`, because it is a configured music folder or sits
-    /// inside one. Only a scanned file reaches the library, so anything else is beyond its
-    /// reach until the folder is added.
-    pub fn scans(&self, path: &Path) -> bool {
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        self.local_folders.iter().any(|folder| {
-            let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-            path.starts_with(&folder)
-        })
-    }
-
-    /// Adds a folder to the local library, then rescans every configured folder together so
-    /// artists and albums that span more than one root merge into one, seamlessly.
-    pub fn add_local_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.add_local_folders(vec![path], cx);
-    }
-
-    /// Same as [`Session::add_local_folder`], for a batch picked in one native dialog.
-    pub fn add_local_folders(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let mut folders = self.local_folders.clone();
-        for path in paths {
-            if folders.iter().any(|existing| overlaps(existing, &path)) {
-                log::warn!(
-                    "session: {} overlaps an already-added local folder",
-                    path.display()
-                );
-                continue;
-            }
-            self.local_order.retain(|existing| existing != &path);
-            self.local_order.push(path.clone());
-            folders.push(path);
-        }
-        if folders.len() == self.local_folders.len() {
-            return;
-        }
-        self.set_local_folders(folders, ScanDepth::Changed, cx);
-    }
-
-    /// Drops a folder from the local library and offers to put it back.
-    pub fn remove_local_folder(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let Some(at) = self
-            .local_folders
-            .iter()
-            .position(|existing| existing == path)
-        else {
-            return;
-        };
-        let mut folders = self.local_folders.clone();
-        let removed = folders.remove(at);
-        self.set_local_folders(folders, ScanDepth::Changed, cx);
-
-        let session = cx.entity().downgrade();
-        let toast = Toast::new(Outcome::Plain, "toast-folder-removed")
-            .name(folder_name(&removed))
-            .undo(move |cx| {
-                let removed = removed.clone();
-                session
-                    .update(cx, |session, cx| {
-                        session.restore_local_folder(removed, at, cx)
-                    })
-                    .ok();
-            });
-        Toasts::post(toast, cx);
-    }
-
-    /// Puts a folder the user just removed back where it was in the list. A folder gone from
-    /// disk is reported instead, and one that overlaps a folder added since is left alone.
-    fn restore_local_folder(&mut self, path: PathBuf, at: usize, cx: &mut Context<Self>) {
-        if !path.is_dir() {
-            Toasts::about(
-                Outcome::Warning,
-                "toast-folder-missing",
-                folder_name(&path),
-                cx,
-            );
-            return;
-        }
-        if self
-            .local_folders
-            .iter()
-            .any(|existing| overlaps(existing, &path))
-        {
-            return;
-        }
-        let mut folders = self.local_folders.clone();
-        let position = self.local_order.iter().position(|known| known == &path);
-        let at = position
-            .and_then(|position| {
-                folders.iter().position(|folder| {
-                    self.local_order
-                        .iter()
-                        .position(|known| known == folder)
-                        .is_some_and(|rank| rank > position)
-                })
-            })
-            .unwrap_or_else(|| match position {
-                Some(_) => folders.len(),
-                None => at.min(folders.len()),
-            });
-        folders.insert(at, path);
-        self.set_local_folders(folders, ScanDepth::Changed, cx);
-    }
-
-    /// Rescans every configured local folder without changing the list, e.g. after files
-    /// changed on disk or a tag was edited. Only a scan of at least `Changed` depth notices an
-    /// edit made behind Sonora's back, and only such a scan reports its end in a toast.
-    pub fn rescan_local(&mut self, depth: ScanDepth, cx: &mut Context<Self>) {
-        self.set_local_folders(self.local_folders.clone(), depth, cx);
-    }
-
-    /// Points the local library at `folders` and scans them. A scan already under way is
-    /// cancelled first: its folders may be the ones just removed, and two scans would only
-    /// fight over the same disk. The new scan goes as deep as the deepest one still pending.
-    fn set_local_folders(
-        &mut self,
-        folders: Vec<PathBuf>,
-        depth: ScanDepth,
-        cx: &mut Context<Self>,
-    ) {
-        let ticket = music::progress::reserve();
-        if let Some(warning) = self.local_warning.take() {
-            Toasts::close(warning, cx);
-        }
-        self.local_revision = self.local_revision.wrapping_add(1);
-        let revision = self.local_revision;
-        self.local_task = None;
-        self.local_folders = folders.clone();
-        self.settings.update(cx, |settings, cx| {
-            settings.set_local_folders(folders.clone(), cx)
-        });
-        self.scan_depth = self.scan_depth.max(depth);
-        if folders.is_empty() {
-            self.scanning = false;
-            self.scan_depth = ScanDepth::Quick;
-            self.local_provider.sign_out();
-            self.local_folders = Vec::new();
-            self.settings.update(cx, |settings, cx| {
-                settings.set_local_folders(Vec::new(), cx)
-            });
-            self.local_client = None;
-            self.local_tracks.clear();
-            self.local_report = ScanReport::default();
-            self.local_catalog = None;
-            self.local_features = Features::default();
-            self.local_task = None;
-            cx.notify();
-            cx.emit(SessionEvent::LocalChanged);
-            return;
-        }
-
-        let provider = self.local_provider.clone();
-        let io = self.io.clone();
-        let depth = self.scan_depth;
-        self.scanning = true;
-        cx.notify();
-        self.local_task = Some(cx.spawn(async move |this, cx| {
-            let signed_in = join(io.spawn(async move {
-                let session = provider.scan(folders, ticket, depth).await?;
-                let tracks: HashMap<TrackId, Track> = session
-                    .api
-                    .all_tracks()
-                    .await?
-                    .into_iter()
-                    .filter_map(|track| Some((track.id.clone()?, track)))
-                    .collect();
-                let report = session.api.scan_report();
-                anyhow::Ok((session, tracks, report))
-            }))
-            .await;
-
-            this.update(cx, |this, cx| {
-                if this.local_revision != revision {
-                    return;
-                }
-                this.scanning = false;
-                let asked = std::mem::take(&mut this.scan_depth) >= ScanDepth::Changed;
-                match signed_in {
-                    Ok((session, tracks, report)) => {
-                        let songs = tracks.len();
-                        this.local_tracks = tracks;
-                        this.local_report = report;
-                        if !this.local_report.issues.is_empty() {
-                            for issue in &this.local_report.issues {
-                                log::warn!("session: local scan: {issue}");
-                            }
-                            this.local_warning = Some(Toasts::post(
-                                Toast::new(Outcome::Warning, "toast-scan-issues")
-                                    .count(this.local_report.issues.len())
-                                    .detail(this.local_report.issues.join("\n"))
-                                    .open("settings-music-folders", Target::MusicFolders),
-                                cx,
-                            ));
-                        }
-                        this.local_signed_in(session, cx);
-                        // the queue reads the fresh tags as it hears `LocalChanged`, which is
-                        // handled before this, so the second copy of the library goes after it
-                        let io = this.io.clone();
-                        let session = cx.weak_entity();
-                        cx.defer(move |cx| {
-                            let tracks = session
-                                .update(cx, |this, _| std::mem::take(&mut this.local_tracks))
-                                .unwrap_or_default();
-                            let trim = io.clone();
-                            drop(io.spawn_blocking(move || {
-                                drop(tracks);
-                                trim.trim_heap_after_burst();
-                            }));
-                        });
-                        if asked && this.local_report.issues.is_empty() {
-                            Scan::global(cx).update(cx, |scan, cx| scan.finished(songs, cx));
-                        }
-                    }
-                    Err(error) => {
-                        log::warn!("session: cannot update local music folders: {error:#}");
-                        this.local_warning = Some(Toasts::post(
-                            Toast::new(Outcome::Failed, "toast-scan-failed")
-                                .detail(format!("{error:#}")),
-                            cx,
-                        ));
-                        cx.notify();
-                    }
-                }
-            })
-            .ok();
-        }));
-    }
-
-    /// Whether a local scan is under way right now.
-    pub fn scanning(&self) -> bool {
-        self.scanning
-    }
-
-    fn local_signed_in(&mut self, session: ProviderSession, cx: &mut Context<Self>) {
-        self.local_catalog = Some(Arc::new(CatalogSource::new(
-            session.api.clone(),
-            &session.features,
-        )));
-        self.local_client = Some(session.api);
-        if self.local_playback.is_none() {
-            self.local_playback = Some(session.playback);
-        }
-        self.local_features = session.features;
-        cx.notify();
-        cx.emit(SessionEvent::LocalChanged);
-    }
-}
-
-/// The folder's own name for a toast, or the whole path when it has none, such as `/`.
-/// What a folder is called in a message about it: its own name, or its whole path when it has
-/// none, as a filesystem root does.
-pub(crate) fn folder_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-}
-
-/// Whether `a` and `b` are the same directory, or one contains the other — either way, scanning
-/// both would double-count the tracks they share.
-fn overlaps(a: &Path, b: &Path) -> bool {
-    let a = std::fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
-    let b = std::fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
-    a == b || a.starts_with(&b) || b.starts_with(&a)
 }

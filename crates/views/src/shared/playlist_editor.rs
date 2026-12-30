@@ -193,13 +193,6 @@ impl PlaylistEditor {
         }));
     }
 
-    fn choose_shelf(&mut self, chosen: Shelf, cx: &mut Context<Self>) {
-        if let Some(Edit::Create { shelf, .. }) = &mut self.edit {
-            *shelf = chosen;
-            cx.notify();
-        }
-    }
-
     /// Takes the cover off on saving, or only drops the picked picture when the playlist shows
     /// the provider's own cover, since there is nothing of the listener's to take off then.
     fn remove_cover(&mut self, origin: &CoverOrigin, cx: &mut Context<Self>) {
@@ -281,42 +274,9 @@ impl PlaylistEditor {
         Form::new("playlist-name-form").field(Field::new(&self.name, cx))
     }
 
-    /// Where a blank new playlist goes, the streaming account or the local files. It shows only
-    /// while both are there to take one, since songs already picked decide it for themselves.
-    fn shelves(&self, edit: &Edit, cx: &mut Context<Self>) -> Option<Div> {
-        let Edit::Create { addition, shelf } = edit else {
-            return None;
-        };
-        let session = Sonora::global(cx).session.read(cx);
-        let provider = session
-            .provider_name()
-            .filter(|_| session.authenticated())?;
-        if !addition.is_empty() || session.local_paths().is_empty() {
-            return None;
-        }
-        let chosen = *shelf;
-        let options = [
-            (SharedString::from(provider), Shelf::Streaming),
-            (t!("common-local-files"), Shelf::Local),
-        ];
-        let bar = TabBar::segmented(
-            "playlist-shelf",
-            options.map(|(label, option)| (option, label)),
-            chosen,
-            cx.listener(|this, option: &Shelf, _, cx| this.choose_shelf(*option, cx)),
-        )
-        .name(t!("playlist-create-shelf"))
-        .flex_none();
-        // The modal sets each child in a block that would stretch the bar to its full width.
-        Some(div().flex().child(bar))
-    }
-
-    /// What else the dialog for a blank new playlist offers. The local shelf takes a playlist
-    /// from a playlist file or from a folder of music, once a music folder is there and, when the
-    /// dialog offers a choice of shelf, only while the local one is chosen. A streaming shelf
-    /// whose provider files playlists into folders takes a new folder instead. The buttons take a
-    /// row of their own that wraps, so a long translation never squeezes the title.
-    fn imports(&self, edit: &Edit, choosing: bool, cx: &mut Context<Self>) -> Option<Div> {
+    /// What else the dialog for a blank new playlist offers: a provider that files playlists into
+    /// folders takes a new folder instead.
+    fn imports(&self, edit: &Edit, cx: &mut Context<Self>) -> Option<Div> {
         let Edit::Create { addition, shelf } = edit else {
             return None;
         };
@@ -325,31 +285,10 @@ impl PlaylistEditor {
         }
         let shelf = *shelf;
         let session = Sonora::global(cx).session.read(cx);
-        let importable = !session.local_paths().is_empty() && (!choosing || shelf.local());
         let filing = session.features_of(shelf).has::<dyn FolderEdits>();
         let button = |id, icon, label| Button::new(id).outline().small().icon(icon).label(label);
-        let import = |id, icon, label, run: fn(&mut App)| {
-            button(id, icon, label).on_click(cx.listener(move |this, _, window, cx| {
-                this.close(window, cx);
-                run(cx);
-            }))
-        };
-        let offered = match (importable, filing) {
-            (true, _) => vec![
-                import(
-                    "import-playlist",
-                    "icons/file-music.svg",
-                    t!("menu-import-playlist"),
-                    crate::shared::local::import_playlist,
-                ),
-                import(
-                    "playlist-from-folder",
-                    "icons/folder-open.svg",
-                    t!("menu-playlist-from-folder"),
-                    crate::shared::local::playlist_from_folder,
-                ),
-            ],
-            (false, true) => vec![
+        let offered = match filing {
+            true => vec![
                 button(
                     "create-folder",
                     "icons/folder-plus.svg",
@@ -364,7 +303,7 @@ impl PlaylistEditor {
                     this.show(edit, window, cx);
                 })),
             ],
-            (false, false) => return None,
+            false => return None,
         };
         Some(div().flex().flex_wrap().gap_2().children(offered))
     }
@@ -451,8 +390,7 @@ impl Render for PlaylistEditor {
             return div().into_any_element();
         };
         let theme = *cx.theme();
-        let shelves = self.shelves(&edit, cx);
-        let imports = self.imports(&edit, shelves.is_some(), cx);
+        let imports = self.imports(&edit, cx);
         let width = theme.metrics.cover * 2.8;
         // The cover preview sits beside the name field, so the dialog widens by the preview and
         // its gap to keep the field as wide as the one in the dialog that creates a playlist.

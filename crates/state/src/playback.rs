@@ -254,48 +254,6 @@ enum Wanted {
     Songs(Vec<TrackId>),
 }
 
-/// Where files dropped on the queue go: `gap` upcoming tracks in, before the track whose queue
-/// uid is `before`. The uid wins once the files are read, since the queue may have moved on.
-struct DropAt {
-    gap: usize,
-    before: Option<String>,
-}
-
-impl DropAt {
-    /// The gap to use now. Files dropped before a track that has since started or played go to
-    /// the front of what is upcoming, and the recorded gap stands when the track is gone.
-    fn resolve(&self, queue: &Queue) -> usize {
-        let Some(before) = &self.before else {
-            return self.gap;
-        };
-        match queue.position(before) {
-            Some(crate::QueuePosition::Upcoming(at)) => at,
-            Some(crate::QueuePosition::Current | crate::QueuePosition::Past(_)) => 0,
-            None => self.gap,
-        }
-    }
-}
-
-/// A file handed in from the OS that could not be read as a track.
-struct Unread {
-    name: String,
-    /// What the system said when the file was looked up, or `None` when the file is there but
-    /// is not audio Sonora can read.
-    error: Option<String>,
-}
-
-impl Unread {
-    /// Names the file at `path` and keeps the error if it could not be reached at all.
-    fn of(path: &Path) -> Self {
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let error = std::fs::metadata(path).err().map(|error| error.to_string());
-        Self { name, error }
-    }
-}
-
 /// Notified on every position report, from the engine here or from the device being steered,
 /// in place of `Playback`. It holds nothing; an observer reads the time from `Playback`, and
 /// anything that draws or counts the position observes both.
@@ -411,7 +369,6 @@ pub struct Playback {
     sleep: Option<Sleep>,
     sleep_task: Option<Task<()>>,
     /// The task still reading files, which the next batch waits for.
-    pending_open: Option<Task<()>>,
     /// Set while the files of an open have not yet started anything, so the first readable
     /// batch of the burst plays even when it arrives as a tail.
     opening: bool,
@@ -579,7 +536,6 @@ impl Playback {
             stored: Duration::ZERO,
             sleep: None,
             sleep_task: None,
-            pending_open: None,
             opening: false,
             devices: None,
             local: false,
@@ -1374,120 +1330,6 @@ impl Playback {
             Toasts::show(Outcome::Info, "toast-queue-local-elsewhere", cx);
         }
         Some(!kept)
-    }
-
-    /// Opens paths handed in from the OS (a file-association launch or hand-off). They join the
-    /// end of the manual queue in the order they were given. The first batch of a burst starts
-    /// playing at once and skips what was queued by hand before it. A `tail` batch only joins,
-    /// unless no batch of the burst has started anything yet or nothing is playing.
-    pub fn open_paths(&mut self, paths: Vec<PathBuf>, tail: bool, cx: &mut Context<Self>) {
-        if paths.is_empty() {
-            return;
-        }
-        self.resolve_paths(paths, None, tail, cx);
-    }
-
-    /// Queues paths dropped on the queue at `gap` upcoming tracks in, or at the end of the queue.
-    pub fn enqueue_paths(
-        &mut self,
-        paths: Vec<PathBuf>,
-        gap: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        if paths.is_empty() {
-            return;
-        }
-        let gap = gap.unwrap_or(usize::MAX);
-        let before = self
-            .queue
-            .read(cx)
-            .uid(crate::QueuePosition::Upcoming(gap))
-            .map(str::to_owned);
-        self.resolve_paths(paths, Some(DropAt { gap, before }), false, cx);
-    }
-
-    /// Reads the files on the tokio runtime and plays what it could read. A later batch waits for
-    /// the one before it, so tracks reach the queue in the order they came. Files it could not read
-    /// are reported on a toast, as a failure when none could be read and as a warning otherwise.
-    fn resolve_paths(
-        &mut self,
-        paths: Vec<PathBuf>,
-        drop: Option<DropAt>,
-        tail: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let provider = self.session.read(cx).local_provider();
-        let previous_open = self.pending_open.take();
-        self.pending_open = Some(Io::global(cx).load(
-            async move {
-                if let Some(previous) = previous_open {
-                    previous.await;
-                }
-                // reading the tags blocks on the disk, which a tokio worker must not
-                let read = tokio::task::spawn_blocking(move || {
-                    let mut tracks = Vec::new();
-                    let mut unread = Vec::new();
-                    for path in paths {
-                        let files = provider
-                            .files_from_playlist(&path)
-                            .or_else(|| provider.files_from_folder(&path))
-                            .unwrap_or_else(|| vec![path.clone()]);
-                        if files.is_empty() {
-                            log::warn!("local: nothing to play in {}", path.display());
-                            unread.push(Unread::of(&path));
-                        }
-                        for file in files {
-                            match provider.track_from_path(&file) {
-                                Some(track) => tracks.push(track),
-                                None => {
-                                    log::warn!("local: cannot open {}", file.display());
-                                    unread.push(Unread::of(&file));
-                                }
-                            }
-                        }
-                    }
-                    (tracks, unread)
-                });
-                anyhow::Ok(read.await?)
-            },
-            move |this, loaded, cx| match loaded {
-                Ok((tracks, unread)) => {
-                    if drop.is_none() && !tail {
-                        this.opening = true;
-                    }
-                    report_unread(&unread, tracks.is_empty(), cx);
-                    if tracks.is_empty() {
-                        return;
-                    }
-                    match drop {
-                        Some(drop) => {
-                            let gap = drop.resolve(this.queue.read(cx));
-                            this.insert_all(tracks, gap, None, cx);
-                        }
-                        None => this.locally(cx, |this, cx| {
-                            let play = this.opening || this.track.is_none();
-                            let at = this.queue.read(cx).manual_end();
-                            let first = tracks.iter().position(|track| track.playable);
-                            this.queue.update(cx, |queue, cx| {
-                                queue.insert(tracks, None, QueuePlacement::End, cx)
-                            });
-                            if play && let Some(first) = first {
-                                this.opening = false;
-                                this.fetch = None;
-                                let track = this.queue.update(cx, |queue, cx| {
-                                    queue.select(crate::QueuePosition::Upcoming(at + first), cx)
-                                });
-                                if let Some(track) = track {
-                                    this.load_after(&track, Start::Pick, cx);
-                                }
-                            }
-                        }),
-                    }
-                }
-                Err(error) => log::warn!("playback: cannot open files: {error:#}"),
-            },
-            cx,
-        ));
     }
 
     /// Inserts tracks `gap` places into the upcoming list without a word, or starts playing
@@ -4145,57 +3987,6 @@ fn song_target(track: &Track) -> Option<Target> {
         .as_ref()
         .filter(|id| !id.is_station())
         .map(|id| Target::Song(SharedString::from(id.to_string())))
-}
-
-/// Says which files handed in from the OS could not be opened. One file is named with its
-/// reason, several are counted with their names below, and when others did open it is a
-/// warning, since those still play.
-fn report_unread(unread: &[Unread], nothing_read: bool, cx: &mut App) {
-    match (unread, nothing_read) {
-        ([], _) => {}
-        ([only], true) => match &only.error {
-            Some(error) => Toasts::with_detail(
-                Outcome::Failed,
-                "toast-open-failed",
-                Some(only.name.clone().into()),
-                error.clone(),
-                cx,
-            ),
-            None => Toasts::about(
-                Outcome::Failed,
-                "toast-open-unsupported",
-                only.name.clone(),
-                cx,
-            ),
-        },
-        (_, true) => {
-            let toast = Toast::new(Outcome::Failed, "toast-open-all-failed")
-                .count(unread.len())
-                .detail(listed(unread));
-            Toasts::post(toast, cx);
-        }
-        (_, false) => Toasts::with_detail(
-            Outcome::Warning,
-            "toast-open-some-failed",
-            None,
-            listed(unread),
-            cx,
-        ),
-    }
-}
-
-/// The names of unreadable files for a toast's detail line, cut short after `LISTED_FILES`.
-fn listed(unread: &[Unread]) -> String {
-    let mut names = unread
-        .iter()
-        .take(LISTED_FILES)
-        .map(|file| file.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    if unread.len() > LISTED_FILES {
-        names.push_str(", …");
-    }
-    names
 }
 
 /// Drops an engine on a thread of its own. Spotify's waits for its player thread to end, which

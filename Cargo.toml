@@ -14,7 +14,6 @@ repository = "https://github.com/sonorahq/sonora"
 agent = { path = "core/crates/agent" }
 archive = { path = "core/crates/archive" }
 artwork = { path = "core/crates/artwork" }
-local = { path = "core/crates/local" }
 logic = { path = "core/crates/logic" }
 lyrics = { path = "core/crates/lyrics" }
 lyric-sources = { path = "core/crates/lyric-sources" }

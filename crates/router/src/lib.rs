@@ -190,7 +190,6 @@ pub enum SettingsPage {
     About,
     Keybinds,
     LyricsSources,
-    MusicFolders,
     RadioStations,
     Accounts,
 }
@@ -230,7 +229,6 @@ impl SettingsPage {
             Self::About => "about",
             Self::Keybinds => "keybinds",
             Self::LyricsSources => "lyrics-sources",
-            Self::MusicFolders => "music-folders",
             Self::RadioStations => "radio-stations",
             Self::Accounts => "accounts",
         }
@@ -252,7 +250,6 @@ impl SettingsPage {
             Self::About => "settings-page-about",
             Self::Keybinds => "settings-page-keybinds",
             Self::LyricsSources => "settings-lyrics-sources",
-            Self::MusicFolders => "settings-music-folders",
             Self::RadioStations => "settings-radio-stations",
             Self::Accounts => "settings-accounts",
         }
@@ -262,7 +259,7 @@ impl SettingsPage {
     pub fn parent(self) -> Option<Self> {
         match self {
             Self::LyricsSources => Some(Self::Lyrics),
-            Self::MusicFolders | Self::RadioStations | Self::Accounts => Some(Self::Providers),
+            Self::RadioStations | Self::Accounts => Some(Self::Providers),
             _ => None,
         }
     }
@@ -275,7 +272,6 @@ impl SettingsPage {
     pub fn tab(self) -> SettingsTab {
         match self {
             Self::Providers
-            | Self::MusicFolders
             | Self::RadioStations
             | Self::Accounts
             | Self::General

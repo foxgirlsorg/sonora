@@ -7,7 +7,7 @@ use gpui::prelude::*;
 
 use gpui::accesskit::{Role, Toggled};
 use gpui::{
-    App, Bounds, ClickEvent, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
+    App, Bounds, ClickEvent, Context, Div, DragMoveEvent, Entity, FocusHandle,
     FontWeight, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
@@ -42,10 +42,9 @@ const BULLET: SharedString = SharedString::new_static("·");
 /// Blank rows after the last queued song, on top of the ones that clear the player bar.
 const TAIL_ROWS: usize = 1;
 
-/// What a drop onto the queue carried: drag within the app, or files from another program.
+/// What a drop onto the queue carried.
 enum Dragged<'a> {
     Pin(&'a DraggedPin),
-    Paths(&'a [PathBuf]),
 }
 
 /// Where the last pin of the now-playing heading asked the queue to rest, kept until it lands.
@@ -497,9 +496,6 @@ impl QueuePanel {
                     playback.enqueue_pins(&dragged.pins(), gap, cx)
                 }),
             },
-            Dragged::Paths(paths) => self.playback.update(cx, |playback, cx| {
-                playback.enqueue_paths(paths.to_vec(), gap, cx)
-            }),
         }
         cx.notify();
     }
@@ -710,11 +706,6 @@ impl QueuePanel {
                     );
                 }),
             )
-            .on_drag_move(cx.listener(
-                move |this, event: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    this.set_gap(event.bounds, event.event.position, target, None, cx);
-                },
-            ))
         })
         .when_some(pin, |this, pin| match queue_index {
             Some(index) => {
@@ -1069,13 +1060,6 @@ impl Render for QueuePanel {
                     cx.listener(|this, _, _, cx| this.remove_dragged(cx)),
                 )
             })
-            .on_drag_move(
-                cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    if this.drop_gap.take().is_some() {
-                        cx.notify();
-                    }
-                }),
-            )
             .child(
                 PanelHeader::new("queue-title")
                     .titled(self.panel.titled)
@@ -1094,11 +1078,6 @@ impl Render for QueuePanel {
                         this.on_drop(cx.listener(|this, dragged: &DraggedPin, _, cx| {
                             this.land(Dragged::Pin(dragged), cx)
                         }))
-                        .on_drop(cx.listener(
-                            |this, dragged: &ExternalPaths, _, cx| {
-                                this.land(Dragged::Paths(dragged.paths()), cx)
-                            },
-                        ))
                     })
                     .when(empty, |this| {
                         this.child(

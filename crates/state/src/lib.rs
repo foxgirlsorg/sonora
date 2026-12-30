@@ -37,7 +37,6 @@ mod releases;
 mod remote;
 mod reposts;
 mod requirements;
-mod scan;
 mod scrobble;
 mod search;
 mod session;
@@ -110,7 +109,6 @@ pub use releases::{Releases, ReleasesState};
 pub use remote::{Remote, attach as attach_remote};
 pub use reposts::Reposts;
 pub use requirements::{Requirement, Requirements};
-pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{Picked, Search};
 pub use session::{ProviderInfo, Session, SessionEvent, SessionState, Source};
@@ -331,7 +329,6 @@ pub struct Sonora {
     /// The tracks the listener reposted to their followers.
     pub reposts: Entity<Reposts>,
     pub requirements: Entity<Requirements>,
-    pub scan: Entity<Scan>,
     pub scrobbling: Entity<Scrobbling>,
     pub settings: Entity<AppSettings>,
     pub signal: Entity<Signal>,
@@ -353,7 +350,6 @@ pub fn init(
     io: Io,
     database: storage::Database,
     providers: Vec<Arc<dyn MusicProvider>>,
-    local_provider: Arc<dyn MusicProvider>,
     lyrics_providers: Vec<Arc<dyn LyricsProvider>>,
 ) {
     cx.set_global(io.clone());
@@ -365,7 +361,7 @@ pub fn init(
         settings
     });
     let session =
-        cx.new(|cx| Session::new(providers, local_provider, settings.clone(), io.clone(), cx));
+        cx.new(|cx| Session::new(providers, settings.clone(), io.clone(), cx));
     let network = cx.new(|cx| Network::new(session.clone(), settings.clone(), io.clone(), cx));
     // A run that started without a network never signed out, so the account it kept is tried
     // again the moment there is one.
@@ -443,7 +439,6 @@ pub fn init(
         )
     });
     let releases = cx.new(|cx| Releases::new(session.clone(), &library, io.clone(), cx));
-    let scan = cx.new(|cx| Scan::new(session.clone(), cx));
     let scrobbling = cx.new(|cx| {
         Scrobbling::new(
             playback.clone(),
@@ -549,7 +544,6 @@ pub fn init(
         radio_stations,
         releases,
         requirements,
-        scan,
         scrobbling,
         settings,
         signal,

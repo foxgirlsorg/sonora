@@ -24,7 +24,7 @@ use music::{Arrival, ItemId, Shape, Track, TrackId};
 use router::{Destination, LibraryTab, navigate};
 use state::{
     Addition, AppSettings, DownloadsChanged, Library, LibraryPart, LibraryState, Network, Origin,
-    Playback, Scan, Shelf, Sonora,
+    Playback, Shelf, Sonora,
 };
 use ui::{
     ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Label, Mode, Pin, Pinnable,
@@ -43,7 +43,7 @@ use crate::shared::tracks::{
     PlaybackStatus, SONGS_COLUMNS, TrackField, TrackSource, TrackTable as _, Tracks,
     playback_status,
 };
-use crate::shared::{cards, local, text, trouble};
+use crate::shared::{cards, text, trouble};
 use albums::{AlbumField, AlbumSource};
 use artists::{ArtistField, ArtistSource};
 use playlists::{PlaylistField, PlaylistSource};
@@ -361,8 +361,6 @@ impl LibraryView {
 
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
-        cx.observe(&Scan::global(cx), |_, _, cx| cx.notify())
-            .detach();
 
         let current_playback = playback_status(&playback, cx);
         cx.observe(&playback, |this, playback, cx| {
@@ -539,41 +537,7 @@ impl LibraryView {
         self.library.read(cx).shape(self.lead(cx))
     }
 
-    /// Whether there is nothing to list at all: no streaming account and no local folder. A scan
-    /// in flight is not that: a folder is only recorded once its scan lands, so the setup screen
-    /// would otherwise cover the whole of the first import, which is the longest one there is.
-    fn unconfigured(&self, cx: &App) -> bool {
-        self.lead(cx).local()
-            && Sonora::global(cx).session.read(cx).local_paths().is_empty()
-            && Scan::global(cx).read(cx).progress().is_none()
-    }
-
-    /// What an empty page says while a scan is filling it. The page is not empty, it is early,
-    /// so it counts the files read instead of offering the vacancy's caption.
-    fn scanning(&self, cx: &App) -> Option<Vacancy> {
-        if self.table(self.section).row_count(cx) > 0 {
-            return None;
-        }
-        let progress = Scan::global(cx).read(cx).progress()?;
-        let caption = match progress.found {
-            0 => t!("library-scanning"),
-            found => t!(
-                "library-scanning-progress",
-                read = progress.read,
-                found = found
-            ),
-        };
-        Some(
-            Vacancy::new(caption)
-                .spoken("library-scanning")
-                .icon(self.section.glyph(self.shape(cx))),
-        )
-    }
-
     fn note(&self, cx: &App) -> Option<Vacancy> {
-        if let Some(scanning) = self.scanning(cx) {
-            return Some(scanning);
-        }
         if loading(&self.library, self.section, cx) {
             return None;
         }
@@ -1294,9 +1258,6 @@ impl Render for LibraryView {
         let section = self.section;
         let note = self.note(cx);
         let content = match (self.section, mode) {
-            _ if self.unconfigured(cx) => {
-                local::unconfigured("configure-local-folder", cx).into_any_element()
-            }
             (section, Mode::List) => {
                 // Only the songs have a header, and a table that opens an unframed page meets
                 // its top edge

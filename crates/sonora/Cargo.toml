@@ -26,7 +26,6 @@ gpui_platform.workspace = true
 i18n.workspace = true
 icons.workspace = true
 music.workspace = true
-local.workspace = true
 lyric-sources.workspace = true
 subsonic.workspace = true
 state.workspace = true

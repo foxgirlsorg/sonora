@@ -21,7 +21,7 @@ impl SettingsView {
                 Slot::Language,
             ]),
             Group::new("settings-group-window")
-                .rows([Slot::Tray, Slot::TrayIcon, Slot::NowPlayingOnFileOpen])
+                .rows([Slot::Tray, Slot::TrayIcon])
                 .rows(taskbar_slots()),
             Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]),
         ]
