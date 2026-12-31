@@ -5,13 +5,13 @@ use std::rc::{Rc, Weak};
 
 use anyhow::Result;
 use gpui::{App, Context, Entity};
-use logic::origin::{Origin, Whence};
+use logic::origin::Origin;
 use logic::queue::{Fetched, Landing, Onward, Order, Request};
 use logic::station::Station;
 use music::connect::{QueuedTrack, Repeat, Shuffle};
 use music::{Features, Track, TrackId};
 
-use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Sonora, Toast, Toasts};
+use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Shelf, Toast, Toasts};
 
 mod view;
 pub(crate) use logic::queue::Reach;
@@ -193,21 +193,15 @@ impl Queue {
         self.edit(cx, |order| order.set_shuffle_mode(mode));
     }
 
-    /// Whether smart shuffle can mix recommendations into what plays, which takes a playlist or the
-    /// saved songs of a provider that has some. A queue of the whole library lacks nothing the
-    /// server could recommend.
+    /// Whether smart shuffle can take what plays, which only an internet radio station and songs of
+    /// a provider without recommendations cannot. With nothing playing the account decides.
     pub fn mixes_smartly(&self, cx: &App) -> bool {
-        self.order.smart_source().is_some_and(|source| {
-            let session = self.session.read(cx);
-            let library = Sonora::global(cx).library.read(cx);
-            // a library still loading has no songs yet, which says nothing about the queue
-            let held = library.state(source.shelf()).tracks().len();
-            let whole = source.whence == Whence::Saved
-                && session.shape_of(source.shelf()).is_catalog()
-                && held > 0
-                && self.order.collection().count() >= held;
-            !whole && logic::smart::offered(session.features_of(source.shelf()))
-        })
+        let shelf = match self.order.smart_source() {
+            Some(source) => source.shelf(),
+            None if self.order.current().is_none() => Shelf::Streaming,
+            None => return false,
+        };
+        logic::smart::offered(self.session.read(cx).features_of(shelf))
     }
 
     /// Switches the repeat mode and remembers it for the next launch.

@@ -12,6 +12,9 @@ use crate::station::{self, dry_after, ran_dry};
 
 /// How many songs like one of the collection's a draw asks for.
 const ALIKES: usize = 25;
+/// How many songs like the current one keep a queue going that never ends. It is more than the
+/// queue takes, since many of them were heard already.
+const ONWARD: usize = 100;
 
 /// What recommendations are drawn for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,11 +110,27 @@ pub fn offered(features: &Features) -> bool {
 
 /// What the recommendations are blended from: the songs that sound like the collection's, or the
 /// provider's radio where it cannot tell.
-fn blended(features: &Features) -> Option<Arc<dyn Radio>> {
+pub(crate) fn blended(features: &Features) -> Option<Arc<dyn Radio>> {
     match features.get::<dyn SoundAlikes>() {
         Some(alikes) => Some(Arc::new(Alike(alikes))),
         None => features.get::<dyn Radio>(),
     }
+}
+
+/// Songs that keep a queue going after `seed`: the ones that sound like it, or its radio for a song
+/// the provider knows nothing like.
+pub(crate) async fn onward(features: &Features, seed: &str) -> Result<Vec<Track>> {
+    if let Some(alikes) = features.get::<dyn SoundAlikes>() {
+        match alikes.sound_alikes(seed, ONWARD).await {
+            Ok(tracks) if !tracks.is_empty() => return Ok(tracks),
+            Ok(_) => {}
+            Err(error) => log::warn!("smart shuffle: nothing sounds like {seed}: {error:#}"),
+        }
+    }
+    let radio = features
+        .get::<dyn Radio>()
+        .context("the provider seeds no radio")?;
+    Ok(radio.track_radio(seed, None).await?.0)
 }
 
 /// Draws recommendations for `mixed` from `source`, with where the next ones come from. The

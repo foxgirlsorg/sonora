@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result};
-use music::connect::Repeat;
+use music::connect::{Repeat, Shuffle};
 use music::features::{AiMarks, Radio};
 use music::{Features, MusicApi, Track, TrackId};
 
@@ -23,6 +23,9 @@ use crate::station::{self, Next, Station, Stretch, runs_low, unheard};
 
 /// How many similar songs one answer adds behind the queue.
 const SIMILAR_LIMIT: usize = 20;
+
+/// How many songs lie between two plays of the same one when smart shuffle runs out of unheard ones.
+const APART: usize = 50;
 
 /// Numbers every request ever made, so an answer meant for another order is never taken for one
 /// of this order's own.
@@ -71,7 +74,21 @@ enum Kind {
     Similar {
         seed: TrackId,
         heard: HashSet<TrackId>,
+        /// Whether smart shuffle keeps the queue going, which picks by sound and never ends.
+        endless: bool,
     },
+}
+
+impl Kind {
+    /// Whether a song heard a while ago may come again rather than nothing at all. A playlist only
+    /// takes songs it lacks.
+    fn comes_round(&self) -> bool {
+        match self {
+            Self::Station { .. } => false,
+            Self::Recommendations { mixed, .. } => matches!(mixed, Mixed::Songs(_)),
+            Self::Similar { endless, .. } => *endless,
+        }
+    }
 }
 
 /// What a provider answered to a [`Request`].
@@ -150,7 +167,18 @@ impl<O> Request<O> {
                     next: After::Recommendations(next),
                 })
             }
-            Kind::Similar { seed, heard } => {
+            Kind::Similar {
+                seed,
+                endless: true,
+                ..
+            } => {
+                let mut tracks = smart::onward(features, &seed.to_string()).await?;
+                if skip_ai {
+                    drop_marked(features.get::<dyn AiMarks>(), &mut tracks).await;
+                }
+                Ok((tracks, None).into())
+            }
+            Kind::Similar { seed, heard, .. } => {
                 let radio = features
                     .get::<dyn Radio>()
                     .context("the provider seeds no radio")?;
@@ -187,9 +215,10 @@ impl<O: Provenance> Order<O> {
         self.repeat != Repeat::All
     }
 
-    /// Whether similar songs follow the queue right now.
+    /// Whether similar songs follow the queue right now, which smart shuffle has them do even
+    /// with autoplay off.
     pub fn suggesting(&self) -> bool {
-        self.autoplay && self.suggestions_allowed()
+        (self.autoplay || self.shuffle == Shuffle::Smart) && self.suggestions_allowed()
     }
 
     /// The station the queue follows, while there is more of it.
@@ -249,12 +278,17 @@ impl<O: Provenance> Order<O> {
             .filter(|asked| asked.want != Asking::Recommendations);
     }
 
-    /// The collection smart shuffle can mix recommendations into, which only a playlist or the saved
-    /// songs are. [`smart::offered`] says whether its provider has any.
+    /// The collection smart shuffle mixes recommendations into. Songs started from nowhere in
+    /// particular, such as a search, count as the radio of the current one. Only an internet radio
+    /// station takes none. [`smart::offered`] says whether the provider has any.
     pub fn smart_source(&self) -> Option<Origin> {
-        self.context_origin()?
-            .source()
-            .filter(|source| matches!(source.whence, Whence::Playlist | Whence::Saved))
+        let current = self.current()?;
+        let id = current.id.as_ref()?;
+        if ListenMode::of_id(Some(id)).live() {
+            return None;
+        }
+        let source = self.context_origin().and_then(Provenance::source);
+        Some(source.unwrap_or_else(|| Origin::radio_of(current)))
     }
 
     /// How far the recommendations for the collection in its current order have been drawn.
@@ -294,6 +328,10 @@ impl<O: Provenance> Order<O> {
         if !self.suggesting() || held && !runs_low(self.upcoming.len()) {
             return None;
         }
+        // smart shuffle alone only keeps a queue going that is about to end
+        if !self.autoplay && !runs_low(self.ahead()) {
+            return None;
+        }
         id.filter(|id| self.seeded.as_ref() != Some(id) && !ListenMode::of_id(Some(id)).live())
             .cloned()
             .map(Want::Similar)
@@ -326,21 +364,30 @@ impl<O: Provenance> Order<O> {
                     mixed: self.mixed(&source),
                     from: self.supply().next()?.clone(),
                 };
-                (
-                    self.context_origin()?.clone(),
-                    kind,
-                    Asking::Recommendations,
-                )
+                let origin = match self.context_origin() {
+                    Some(origin) => origin.clone(),
+                    None => O::radio_of(self.current()?),
+                };
+                (origin, kind, Asking::Recommendations)
             }
             Want::Similar(seed) => {
                 let origin = O::radio_of(self.current()?);
                 self.seeded = Some(seed.clone());
                 self.asked = None;
-                if !features.has::<dyn Radio>() {
+                let endless = self.shuffle == Shuffle::Smart && smart::offered(features);
+                let able = match endless {
+                    true => smart::blended(features).is_some(),
+                    false => self.autoplay && features.has::<dyn Radio>(),
+                };
+                if !able {
                     return None;
                 }
-                let heard = self.ids();
-                (origin, Kind::Similar { seed, heard }, Asking::Similar)
+                let kind = Kind::Similar {
+                    seed,
+                    heard: self.ids(),
+                    endless,
+                };
+                (origin, kind, Asking::Similar)
             }
         };
         let ticket = TICKETS.fetch_add(1, Ordering::Relaxed);
@@ -381,7 +428,14 @@ impl<O: Provenance> Order<O> {
             Ok(fetched) => fetched,
             Err(error) => return self.missed(origin, kind, &error),
         };
+        let again = kind.comes_round().then(|| tracks.clone());
         unheard(&mut tracks, &self.ids());
+        if tracks.is_empty()
+            && let Some(again) = again
+        {
+            tracks = again;
+            unheard(&mut tracks, &self.near());
+        }
         match (kind, next) {
             (Kind::Similar { .. }, _) => {
                 tracks.truncate(SIMILAR_LIMIT);
@@ -402,6 +456,18 @@ impl<O: Provenance> Order<O> {
             }
         }
         Landing::Taken
+    }
+
+    /// The songs played last and next, which smart shuffle never repeats.
+    fn near(&self) -> HashSet<TrackId> {
+        self.past
+            .iter()
+            .rev()
+            .take(APART)
+            .chain(self.current.as_ref())
+            .chain(self.upcoming.iter().take(APART))
+            .filter_map(|entry| entry.track.id.clone())
+            .collect()
     }
 
     /// Notes that a request of this `kind` failed.
@@ -820,14 +886,14 @@ mod tests {
         let second = order.ask(&features()).expect("another pick fits");
         order.land(second, picks(&["p2"], Some(Source::Radio(None))));
         assert_eq!(order.upcoming().position(|song| song.name == "p2"), Some(7));
-        assert_eq!(order.wants(), None);
+        assert!(!matches!(order.wants(), Some(Want::Recommendations(_))));
     }
 
     #[test]
     fn a_failed_draw_waits_for_the_next_change_of_the_queue() {
         let (mut order, first) = smart();
         order.land(first, Err(anyhow!("offline")));
-        assert_eq!(order.wants(), None);
+        assert!(!matches!(order.wants(), Some(Want::Recommendations(_))));
         order.skip(plays);
         assert!(matches!(order.wants(), Some(Want::Recommendations(_))));
     }
@@ -859,6 +925,46 @@ mod tests {
         order.set_autoplay(true);
         order.clear_upcoming();
         assert!(matches!(order.wants(), Some(Want::Similar(_))));
+    }
+
+    #[test]
+    fn smart_shuffle_mixes_into_anything_but_an_internet_station() {
+        let mut order: Order<Origin> = Order::new(Shuffle::Smart);
+        let album = Origin::album(ItemId::provider("album"));
+        order.start(songs(&["a", "b", "c", "d"]), 0, Some(album));
+        assert!(matches!(order.wants(), Some(Want::Recommendations(_))));
+        // songs found in a search name no collection
+        order.start(songs(&["a", "b", "c", "d"]), 0, None);
+        assert!(matches!(order.wants(), Some(Want::Recommendations(_))));
+        assert!(order.ask(&features()).is_some());
+    }
+
+    #[test]
+    fn smart_shuffle_never_ends_even_with_autoplay_off() {
+        let mut order: Order<Origin> = Order::new(Shuffle::Smart);
+        order.start(songs(&["a"]), 0, None);
+        for (played, next) in [("a", "b"), ("b", "a")] {
+            // as if the song before had left the history long ago
+            order.past.clear();
+            let request = order.ask(&features()).expect("more songs follow");
+            order.land(request, stretch(&[played, next], None));
+            assert_eq!(order.skip(plays).map(|song| song.name), Some(next.into()));
+        }
+        // plain shuffle leaves it to autoplay
+        order.set_shuffle_mode(Shuffle::On);
+        assert_eq!(order.wants(), None);
+    }
+
+    #[test]
+    fn a_collection_with_everything_in_it_plays_what_sounds_alike_sooner() {
+        let ids: Vec<String> = (0..200).map(|at| at.to_string()).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let mut order: Order<Origin> = Order::new(Shuffle::Smart);
+        order.start(songs(&ids), 0, Some(Origin::saved()));
+        let far = order.upcoming().last().unwrap().name.clone();
+        let request = order.ask(&features()).unwrap();
+        order.land(request, picks(&[&far], None));
+        assert_eq!(order.upcoming().position(|song| song.name == far), Some(3));
     }
 
     #[test]

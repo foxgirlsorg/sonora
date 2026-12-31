@@ -623,6 +623,10 @@ impl<O: Provenance> Order<O> {
             return;
         }
         let reorders = self.shuffle() != mode.shuffles();
+        if Shuffle::Smart == self.shuffle || Shuffle::Smart == mode {
+            // smart shuffle picks what follows the queue by sound, and autoplay by the radio
+            self.drop_similar();
+        }
         self.shuffle = mode;
         if mode != Shuffle::Smart {
             self.forget_recommendations();

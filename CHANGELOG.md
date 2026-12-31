@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
+- Smart shuffle works from anywhere and keeps playing songs that sound alike.
+- The sidebar lists your playlists with their covers above the pins.
 - Go to a song's radio, a page of songs that sound like it.
 - Portable copies on Windows update themselves.
 - Edit a Jellyfin server's address or sign-in, and give it a name.
