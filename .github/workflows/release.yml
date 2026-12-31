@@ -17,6 +17,8 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # lets the plain executable replace itself with a newer release
+      SONORA_RELEASE: "1"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -50,7 +52,11 @@ jobs:
         shell: bash
         run: |
           cp target/release/sonora.exe "dist/sonora-$TAG-windows-x64.exe"
-          cd dist && sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .
+          cd dist
+          # copies up to 0.55.2 cannot read the star sha256sum puts before a name on Windows
+          sha256sum * | sed 's/ \*/  /' > ../SHA256SUMS && mv ../SHA256SUMS .
+          cat SHA256SUMS
+          grep -q '^[0-9a-f]\{64\}  Sonora-Setup.exe$' SHA256SUMS
 
       - name: publish
         shell: bash
