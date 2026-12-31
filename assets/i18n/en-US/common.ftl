@@ -75,6 +75,9 @@ nav-radio = Radio
 nav-favorites = Favorites
 favorites-empty = No favorite songs yet
 filter-favorites = Filter favorites
+song-radio-empty = No songs that sound like this one yet
+song-radio-not-loaded = This song’s radio could not be loaded.
+filter-song-radio = Filter song radio
 nav-local = Local Music
 nav-back = Back
 nav-forward = Forward
@@ -220,6 +223,7 @@ kind-album = Album
 kind-playlist = Playlist
 kind-folder = Folder
 kind-station = Radio station
+kind-song-radio = Song radio
 kind-provider-station = Station
 
 # song languages

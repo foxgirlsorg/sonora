@@ -382,6 +382,8 @@ pub enum Destination {
     Library(LibraryTab),
     Album(SharedString),
     Song(SharedString),
+    /// The songs that sound like a song, by the song's id.
+    SongRadio(SharedString),
     Playlist(SharedString),
     /// A folder of playlists, by the id its provider's library gives it.
     Folder(SharedString),

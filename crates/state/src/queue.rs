@@ -5,13 +5,13 @@ use std::rc::{Rc, Weak};
 
 use anyhow::Result;
 use gpui::{App, Context, Entity};
-use logic::origin::Origin;
+use logic::origin::{Origin, Whence};
 use logic::queue::{Fetched, Landing, Onward, Order, Request};
 use logic::station::Station;
 use music::connect::{QueuedTrack, Repeat, Shuffle};
 use music::{Features, Track, TrackId};
 
-use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Toast, Toasts};
+use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Sonora, Toast, Toasts};
 
 mod view;
 pub(crate) use logic::queue::Reach;
@@ -194,11 +194,21 @@ impl Queue {
     }
 
     /// Whether smart shuffle can mix recommendations into what plays, which takes a playlist or the
-    /// saved songs of a provider that has some.
+    /// saved songs of a provider that has some. A queue of the whole library lacks nothing the
+    /// server could recommend.
     pub fn mixes_smartly(&self, cx: &App) -> bool {
         self.order.smart_source().is_some_and(|source| {
             let session = self.session.read(cx);
-            logic::smart::offered(session.features_of(source.shelf()))
+            let whole = source.whence == Whence::Saved
+                && session.shape_of(source.shelf()).is_catalog()
+                && self.order.collection().count()
+                    >= Sonora::global(cx)
+                        .library
+                        .read(cx)
+                        .state(source.shelf())
+                        .tracks()
+                        .len();
+            !whole && logic::smart::offered(session.features_of(source.shelf()))
         })
     }
 

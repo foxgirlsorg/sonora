@@ -1,4 +1,3 @@
-#[cfg(not(target_os = "windows"))]
 use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,6 +15,18 @@ const INSTALLER: &str = match cfg!(target_arch = "aarch64") {
     true => "Sonora-Setup-arm64.exe",
     false => "Sonora-Setup.exe",
 };
+/// How the name of the plain executable a release carries ends.
+#[cfg(target_os = "windows")]
+const PORTABLE: &str = match cfg!(target_arch = "aarch64") {
+    true => "-windows-arm64.exe",
+    false => "-windows-x64.exe",
+};
+/// Names the process a portable copy that just replaced itself has to outlive.
+#[cfg(target_os = "windows")]
+const AFTER: &str = "SONORA_AFTER";
+/// How long the new portable copy waits for the old one to quit, in milliseconds.
+#[cfg(target_os = "windows")]
+const HANDOVER: u32 = 30_000;
 /// Where Homebrew keeps the stable and the nightly cask, on Apple silicon and on Intel. Any of
 /// them existing means Homebrew owns /Applications/Sonora.app, though not a copy installed
 /// anywhere else.
@@ -33,13 +44,16 @@ pub(super) enum Install {
     /// The Windows installer, which upgrades the install in place.
     #[cfg(target_os = "windows")]
     Setup,
+    /// The plain executable of a release, in a folder Sonora can write to, replaced file for file.
+    #[cfg(target_os = "windows")]
+    Portable(PathBuf),
     /// An app bundle Sonora can write beside, outside Homebrew and the Nix store.
     #[cfg(target_os = "macos")]
     Bundle(PathBuf),
     /// An AppImage, replaced file for file.
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     AppImage(PathBuf),
-    /// A package manager or a portable copy, either of which Sonora leaves alone.
+    /// A package manager's copy or one built from source, either of which Sonora leaves alone.
     Managed,
 }
 
@@ -59,6 +73,8 @@ impl Install {
         match self {
             #[cfg(target_os = "windows")]
             Self::Setup => asset == INSTALLER,
+            #[cfg(target_os = "windows")]
+            Self::Portable(_) => asset.ends_with(PORTABLE),
             #[cfg(target_os = "macos")]
             Self::Bundle(_) => asset.ends_with("-macos.dmg"),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -78,6 +94,8 @@ impl Install {
                 .keep()
                 .map_err(std::io::Error::from)
                 .context("cannot keep the installer"),
+            #[cfg(target_os = "windows")]
+            Self::Portable(_) => stage_portable(&download, &self.beside().context("no folder")?),
             #[cfg(target_os = "macos")]
             Self::Bundle(_) => unpack_bundle(&download, &self.beside().context("no bundle")?),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -93,6 +111,8 @@ impl Install {
         match self {
             #[cfg(target_os = "windows")]
             Self::Setup => setup(prepared),
+            #[cfg(target_os = "windows")]
+            Self::Portable(exe) => swap_portable(prepared, exe),
             #[cfg(target_os = "macos")]
             Self::Bundle(bundle) => swap_bundle(prepared, bundle),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -106,6 +126,8 @@ impl Install {
     /// is.
     pub(super) fn beside(&self) -> Option<PathBuf> {
         match self {
+            #[cfg(target_os = "windows")]
+            Self::Portable(exe) => Some(exe.with_file_name(".sonora-update.exe")),
             #[cfg(target_os = "macos")]
             Self::Bundle(bundle) => Some(bundle.with_file_name(".Sonora.app.update")),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -135,17 +157,101 @@ pub(super) fn discard(path: &Path) {
     }
 }
 
+/// The installer leaves its uninstaller beside Sonora. Any other copy counts as portable when
+/// the release workflow built it, which it says through `SONORA_RELEASE`.
 #[cfg(target_os = "windows")]
 fn detect() -> Install {
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join(UNINSTALLER)))
-        .is_some_and(|uninstaller| uninstaller.exists());
-    match installed {
-        true => Install::Setup,
+    let Ok(exe) = std::env::current_exe() else {
+        return Install::Managed;
+    };
+    let Some(folder) = exe.parent() else {
+        return Install::Managed;
+    };
+    if folder.join(UNINSTALLER).exists() {
+        return Install::Setup;
+    }
+    match option_env!("SONORA_RELEASE").is_some() && writable(folder) {
+        true => Install::Portable(exe),
         false => Install::Managed,
     }
 }
+
+/// Copies the new executable into `staged`, a file beside the old one, so the later rename stays
+/// on one drive. Returns that file.
+#[cfg(target_os = "windows")]
+fn stage_portable(download: &Path, staged: &Path) -> Result<PathBuf> {
+    let staged = DropGuard::new(staged, |staged| {
+        std::fs::remove_file(staged).ok();
+    });
+    std::fs::copy(download, *staged).context("cannot copy the new version beside the old")?;
+    Ok(DropGuard::dismiss(staged).to_path_buf())
+}
+
+/// Moves the running executable aside, which Windows allows where it refuses to overwrite it,
+/// then starts the new one under the old name. A failure part way puts the old one back.
+#[cfg(target_os = "windows")]
+fn swap_portable(staged: &Path, exe: &Path) -> Result<()> {
+    if !staged.is_file() {
+        anyhow::bail!("the downloaded update is gone");
+    }
+    let retired = retired(exe);
+    discard(&retired);
+    std::fs::rename(exe, &retired).context("cannot move the old version aside")?;
+    let retired = DropGuard::new(retired, |retired: PathBuf| {
+        if let Err(error) = std::fs::rename(&retired, exe) {
+            log::error!(
+                "updates: cannot restore the old version from {}: {error}",
+                retired.display()
+            );
+        }
+    });
+    std::fs::rename(staged, exe).context("cannot put the new version in place")?;
+    Command::new(exe)
+        .env(AFTER, std::process::id().to_string())
+        .spawn()
+        .context("cannot start the new version")?;
+    DropGuard::dismiss(retired);
+    Ok(())
+}
+
+/// Where a portable copy's old executable waits to be deleted.
+#[cfg(target_os = "windows")]
+fn retired(exe: &Path) -> PathBuf {
+    exe.with_file_name(".sonora-old.exe")
+}
+
+/// Waits for the portable copy this one replaced to quit, so the two never run side by side, then
+/// deletes it. Any other launch goes straight on.
+#[cfg(target_os = "windows")]
+pub fn take_over() {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+
+    let Install::Portable(exe) = Install::current() else {
+        return;
+    };
+    let before = std::env::var(AFTER).ok().and_then(|id| id.parse().ok());
+    if let Some(before) = before {
+        // SAFETY: the handle is checked before it is used and closed once.
+        unsafe {
+            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, before);
+            if !process.is_null() {
+                WaitForSingleObject(process, HANDOVER);
+                CloseHandle(process);
+            }
+        }
+    }
+    let retired = retired(exe);
+    if retired.exists() {
+        discard(&retired);
+    }
+}
+
+/// Only a portable Windows copy starts beside the one it replaced.
+#[cfg(not(target_os = "windows"))]
+pub fn take_over() {}
 
 /// A bundle counts when Sonora runs from its own `.app` in a folder it can write to. Homebrew's,
 /// one in the Nix store, one still on the disk image and one macOS translocated are left alone.
@@ -454,5 +560,32 @@ fn remove(path: &Path) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("cannot delete {}", path.display())),
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::{Install, stage_portable, swap_portable};
+
+    #[test]
+    fn a_portable_copy_takes_the_plain_executable() {
+        let portable = Install::Portable("sonora.exe".into());
+        assert!(!portable.wants("Sonora-Setup.exe"));
+        assert!(!portable.wants("SHA256SUMS"));
+        assert_eq!(
+            portable.wants("sonora-v1.2.3-windows-x64.exe"),
+            cfg!(target_arch = "x86_64")
+        );
+    }
+
+    #[test]
+    fn a_new_version_that_cannot_start_leaves_the_old_one_in_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        std::fs::write(path("sonora.exe"), "old").unwrap();
+        std::fs::write(path("download"), "not a program").unwrap();
+        let staged = stage_portable(&path("download"), &path(".sonora-update.exe")).unwrap();
+        assert!(swap_portable(&staged, &path("sonora.exe")).is_err());
+        assert_eq!(std::fs::read(path("sonora.exe")).unwrap(), b"old");
     }
 }

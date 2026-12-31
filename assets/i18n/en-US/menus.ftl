@@ -21,6 +21,7 @@ menu-download = Download
 menu-remove-download = Remove download
 menu-downloading = Downloading. Click to stop
 menu-start-radio = Start radio
+menu-go-to-song-radio = Go to song radio
 menu-repost = Repost
 menu-unrepost = Remove repost
 menu-go-to-album = Go to album

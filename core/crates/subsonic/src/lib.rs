@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use music::features::{
     ArtistBios, CollectionRadio, Downloads, Keeps, PlainDownloads, Playcounts, PlaylistArrival,
     PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, RadioStations, ServerShares,
-    SmartPlaylists, Transcodes,
+    SmartPlaylists, SoundAlikes, Transcodes,
 };
 use music::{
     Arrival, Catalog, Connection, Features, Libraries, Library, MusicApi as _, MusicProvider,
@@ -114,11 +114,13 @@ impl SubsonicProvider {
         )?;
         let client = connect::attach(client, slug).await;
         let blocks = client.lists("foxgirlsBlockedArtists").await;
+        let alikes = client.lists("sonicSimilarity").await;
         let api = Arc::new(client.clone());
         Ok(ProviderSession {
             profile,
             features: features(&api, covers, smart, shares)
-                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone()),
+                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone())
+                .with_if::<dyn SoundAlikes>(alikes, || api.clone()),
             api,
             playback: playback::factory(client),
             shape: Shape::Catalog(Catalog::Fixed),
@@ -155,11 +157,13 @@ impl SubsonicProvider {
                 let shares = client.takes_shares().await;
                 let client = connect::attach(client, slug).await;
                 let blocks = client.lists("foxgirlsBlockedArtists").await;
+                let alikes = client.lists("sonicSimilarity").await;
                 let api = Arc::new(client.clone());
                 Ok(Some(ProviderSession {
                     profile,
                     features: features(&api, covers, smart, shares)
-                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone()),
+                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone())
+                .with_if::<dyn SoundAlikes>(alikes, || api.clone()),
                     api,
                     playback: playback::factory(client),
                     shape: Shape::Catalog(Catalog::Fixed),

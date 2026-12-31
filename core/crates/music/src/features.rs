@@ -116,6 +116,16 @@ pub trait SmartShuffle: Send + Sync {
     async fn recommendations(&self, playlist_id: &str) -> Result<Vec<Track>>;
 }
 
+/// The provider finds songs by how they sound, as a Navidrome server does through AudioMuse-AI.
+/// It is what a song's radio page lists and what smart shuffle mixes in. Unlike [`Radio`], it
+/// never makes up for a song it knows nothing like with songs picked at random.
+#[async_trait]
+pub trait SoundAlikes: Send + Sync {
+    /// Up to `count` songs that sound like the track `track_id`, the closest first and without
+    /// the track itself, or none when it knows nothing like it.
+    async fn sound_alikes(&self, track_id: &str, count: usize) -> Result<Vec<Track>>;
+}
+
 /// The provider plays stations of its own, which never end, as Apple Music does. A station goes
 /// on stretch by stretch for as long as it is listened to.
 #[async_trait]
@@ -539,6 +549,7 @@ impl Feature for dyn BlockedArtists {}
 impl Feature for dyn Radio {}
 impl Feature for dyn CollectionRadio {}
 impl Feature for dyn SmartShuffle {}
+impl Feature for dyn SoundAlikes {}
 impl Feature for dyn NewReleases {}
 impl Feature for dyn Stations {}
 impl Feature for dyn EditorsPicks {}

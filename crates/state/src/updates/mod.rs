@@ -19,6 +19,7 @@ use crate::{AppSettings, Io, Outcome, Toast, Toasts, join};
 use install::Install;
 use staged::Staged;
 
+pub use install::take_over;
 pub use staged::start_staged;
 
 const RELEASES: &str = "https://api.github.com/repos/foxgirlsorg/sonora/releases";
@@ -113,7 +114,7 @@ pub fn commit() -> Option<&'static str> {
 }
 
 /// Whether this copy of Sonora installs its own updates, which is when a channel can be chosen.
-/// A copy a package manager installed, or a portable one, does not.
+/// A copy a package manager installed, or one built from source, does not.
 pub fn updates_itself() -> bool {
     Install::current().updates_itself()
 }
@@ -714,12 +715,7 @@ async fn download(
         .text()
         .await
         .context("cannot read the checksums")?;
-    let expected = listed
-        .lines()
-        .filter_map(|line| line.split_once(char::is_whitespace))
-        .find(|(_, name)| name.trim() == package.name)
-        .map(|(sum, _)| sum.trim().to_ascii_lowercase())
-        .context("the release lists no checksum for the update")?;
+    let expected = listed_sum(&listed, &package.name).context("the release lists no checksum for the update")?;
 
     let mut response = http
         .get(&package.browser_download_url)
@@ -755,6 +751,18 @@ async fn download(
         anyhow::bail!("the update does not match its checksum");
     }
     Ok(path)
+}
+
+/// The checksum `sums` lists for the file `name`. `sha256sum` marks a file it read as binary, as
+/// it does on Windows, with a star before the name.
+fn listed_sum(sums: &str, name: &str) -> Option<String> {
+    sums.lines()
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .find(|(_, listed)| {
+            let listed = listed.trim();
+            listed.strip_prefix('*').unwrap_or(listed) == name
+        })
+        .map(|(sum, _)| sum.trim().to_ascii_lowercase())
 }
 
 /// Writes every chunk `queued` brings into a new file of the update folder while hashing it, and
@@ -811,4 +819,18 @@ fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
         .and_then(|date| date.parse().ok())
         .unwrap_or(0);
     Some((parts.next()??, parts.next()??, parts.next()??, date))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed_sum;
+
+    #[test]
+    fn checksums_are_found_in_text_and_binary_listings() {
+        for sums in ["AB12  a.exe\ncd34  b.exe\n", "AB12 *a.exe\ncd34 *b.exe\n"] {
+            assert_eq!(listed_sum(sums, "a.exe").as_deref(), Some("ab12"));
+            assert_eq!(listed_sum(sums, "b.exe").as_deref(), Some("cd34"));
+            assert_eq!(listed_sum(sums, "c.exe"), None);
+        }
+    }
 }

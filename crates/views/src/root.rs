@@ -13,7 +13,7 @@ use router::{Destination, LibraryTab, NavigationEvent, back, forward, navigate};
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT,
-    Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
+    Search, Session, SessionState, Shelf, SideTab, SongDetail, SongRadio, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -30,6 +30,7 @@ use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsHeader;
+use crate::screens::song_radio::SongRadioView;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
@@ -75,6 +76,8 @@ struct Screens {
     album_detail: Option<Entity<Detail>>,
     song: Entity<SongView>,
     song_detail: Entity<SongDetail>,
+    song_radio: Entity<SongRadioView>,
+    song_radio_state: Entity<SongRadio>,
     user: Entity<UserView>,
     user_profile: Entity<Profile>,
     playlist: Option<Entity<DetailView>>,
@@ -350,6 +353,10 @@ impl Root {
         let song_detail = cx.new(|cx| SongDetail::new(session.clone(), io.clone(), cx));
         let song = cx.new(|cx| SongView::new(song_detail.clone(), playback.clone(), cx));
 
+        let song_radio_state = cx.new(|cx| SongRadio::new(session.clone(), io.clone(), cx));
+        let song_radio = cx
+            .new(|cx| SongRadioView::new(song_radio_state.clone(), playback.clone(), window, cx));
+
         let user_profile = cx.new(|cx| Profile::new(session.clone(), io.clone(), cx));
         let user = cx.new(|cx| UserView::new(user_profile.clone(), playback.clone(), cx));
 
@@ -475,6 +482,8 @@ impl Root {
                 album_detail: None,
                 song,
                 song_detail,
+                song_radio,
+                song_radio_state,
                 user,
                 user_profile,
                 playlist: None,
@@ -869,6 +878,10 @@ impl Root {
                 let detail = self.screens.song_detail.clone();
                 Box::new(move |cx| detail.read(cx).is_loading())
             }
+            Destination::SongRadio(_) => {
+                let radio = self.screens.song_radio_state.clone();
+                Box::new(move |cx| radio.read(cx).is_loading())
+            }
             Destination::User(_) => {
                 let profile = self.screens.user_profile.clone();
                 Box::new(move |cx| profile.read(cx).is_loading())
@@ -942,6 +955,10 @@ impl Root {
                 .screens
                 .song_detail
                 .update(cx, |detail, cx| detail.refresh(cx)),
+            Destination::SongRadio(_) => self
+                .screens
+                .song_radio_state
+                .update(cx, |radio, cx| radio.refresh(cx)),
             Destination::User(_) => self
                 .screens
                 .user_profile
@@ -1224,6 +1241,14 @@ impl Root {
                     detail.open(&TrackId::from(id.as_ref()), cx)
                 });
                 self.screens.song.clone().into()
+            }
+            Destination::SongRadio(id) => {
+                self.screens
+                    .song_radio_state
+                    .update(cx, |radio, cx| radio.open(&TrackId::from(id.as_ref()), cx));
+                let radio = self.screens.song_radio.clone();
+                toolbar = Some(radio.read(cx).toolbar());
+                radio.into()
             }
             Destination::Playlist(id) => {
                 let (playlist, detail) = self.playlist(cx);

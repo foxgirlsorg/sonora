@@ -12,7 +12,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use i18n::t;
-use music::features::Radio;
+use music::features::{Radio, SoundAlikes};
 use music::{Contributor, RadioSeed, Shape, Track};
 use router::{Destination, LibraryTab, Link as _};
 use state::{
@@ -852,6 +852,15 @@ impl QueuePanel {
             Whence::Album => Destination::Album(id),
             Whence::Playlist => Destination::Playlist(id),
             Whence::Artist => Destination::Artist(id),
+            Whence::Radio
+                if Sonora::global(cx)
+                    .session
+                    .read(cx)
+                    .features_of(origin.shelf())
+                    .has::<dyn SoundAlikes>() =>
+            {
+                Destination::SongRadio(id)
+            }
             Whence::Radio => Destination::Song(id),
             Whence::CollectionRadio(RadioSeed::Album) => Destination::Album(id),
             Whence::CollectionRadio(RadioSeed::Playlist) => Destination::Playlist(id),

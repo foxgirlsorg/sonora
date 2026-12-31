@@ -79,6 +79,8 @@ fn main() -> ExitCode {
         Err(refusal) => return refusal.exit(),
     };
     logging::init();
+    // An updated portable copy starts while the old one still owns the socket.
+    state::take_over();
 
     let (sender, mut links) = tokio::sync::mpsc::unbounded_channel::<Vec<String>>();
     let (asked, mut commands) = tokio::sync::mpsc::unbounded_channel::<single::Asked>();

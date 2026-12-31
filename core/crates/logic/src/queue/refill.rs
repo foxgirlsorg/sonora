@@ -471,7 +471,7 @@ mod tests {
     use anyhow::{Result, anyhow, bail};
     use async_trait::async_trait;
     use music::connect::{Repeat, Shuffle};
-    use music::features::{Radio, Stations};
+    use music::features::{Radio, SoundAlikes, Stations};
     use music::{Features, ItemId, Track, TrackId};
 
     use super::super::{Fetched, Landing, Onward, Order, QueuePosition, Request, Want};
@@ -494,6 +494,13 @@ mod tests {
     }
 
     #[async_trait]
+    impl SoundAlikes for Offered {
+        async fn sound_alikes(&self, _: &str, _: usize) -> Result<Vec<Track>> {
+            bail!("the test answers")
+        }
+    }
+
+    #[async_trait]
     impl Stations for Offered {
         async fn station(&self, _: &str) -> Result<music::Station> {
             bail!("the test answers")
@@ -511,6 +518,7 @@ mod tests {
     fn features() -> Features {
         Features::default()
             .with::<dyn Radio>(Arc::new(Offered))
+            .with::<dyn SoundAlikes>(Arc::new(Offered))
             .with::<dyn Stations>(Arc::new(Offered))
     }
 

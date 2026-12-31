@@ -12,7 +12,7 @@ use music::cover::{self, CoverLimits};
 use music::escape;
 use music::features::{
     CollectionRadio, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, RadioStations,
-    ServerShares, SmartPlaylists,
+    ServerShares, SmartPlaylists, SoundAlikes,
 };
 use music::order;
 use music::smart::SmartPlaylistUpdate;
@@ -96,6 +96,12 @@ const COVER_LARGE: i32 = 1200;
 
 /// The album ids of the chosen library and when they were read.
 type Membership = (Instant, Arc<HashSet<String>>);
+
+/// A song `getSonicSimilarTracks` found, leaving out how close it is, since they come sorted.
+#[derive(serde::Deserialize)]
+struct SonicMatch {
+    entry: Child,
+}
 
 #[derive(Clone)]
 pub struct SubsonicClient {
@@ -1910,6 +1916,33 @@ impl CollectionRadio for SubsonicClient {
 }
 
 #[async_trait]
+impl SoundAlikes for SubsonicClient {
+    /// Asks the OpenSubsonic `sonicSimilarity` extension, which Navidrome lists while a plugin
+    /// such as AudioMuse-AI answers it. The songs are kept to the chosen library.
+    async fn sound_alikes(&self, track_id: &str, count: usize) -> Result<Vec<Track>> {
+        let count = count.to_string();
+        let mut answer = self
+            .call(
+                "getSonicSimilarTracks",
+                &[("id", track_id), ("count", &count)],
+            )
+            .await
+            .context("cannot load songs that sound alike")?;
+        let matches: Option<Vec<SonicMatch>> = serde_json::from_value(answer["sonicMatch"].take())
+            .context("cannot read songs that sound alike")?;
+        let songs = matches
+            .unwrap_or_default()
+            .into_iter()
+            .map(|found| found.entry)
+            .filter(|song| song.id != track_id)
+            .collect();
+        self.held(songs)
+            .await
+            .context("cannot read the chosen library")
+    }
+}
+
+#[async_trait]
 impl PlaylistOrder for SubsonicClient {
     /// Writes the playlist's whole order back through `createPlaylist`, which replaces the
     /// songs of the playlist it names, since Subsonic has no call that moves one.
@@ -2749,6 +2782,9 @@ mod tests {
                     albums.join(", ")
                 )
             }
+            "getSonicSimilarTracks" => {
+                r#""sonicMatch": [{"entry": {"id": "s-1", "isDir": false, "title": "Seed", "albumId": "al-in"}, "similarity": 1}, {"entry": {"id": "s-in", "isDir": false, "title": "Close", "albumId": "al-in"}, "similarity": 0.9}, {"entry": {"id": "s-out", "isDir": false, "title": "Elsewhere", "albumId": "al-out"}, "similarity": 0.8}]"#.to_owned()
+            }
             "getStarred2" => r#""starred2": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getAlbumList2" => r#""albumList2": {"album": []}"#.to_owned(),
             "getArtists" => r#""artists": {"index": []}"#.to_owned(),
@@ -2814,6 +2850,21 @@ mod tests {
         assert!(logo.contains("/rest/getCoverArt") && logo.contains("id=ra-ra-1_6740a1f0"));
         assert_eq!(stations[0].cover, None);
         assert_eq!(stations[1].server_cover, None);
+    }
+
+    #[tokio::test]
+    async fn songs_that_sound_alike_leave_out_the_seed_and_other_libraries() {
+        let stub = Stub::start().await;
+        let ids = |tracks: Vec<Track>| -> Vec<String> {
+            tracks
+                .iter()
+                .filter_map(|track| track.provider_id().map(str::to_owned))
+                .collect()
+        };
+        let whole = stub.client(None).sound_alikes("s-1", 50).await.unwrap();
+        assert_eq!(ids(whole), ["s-in", "s-out"]);
+        let scoped = stub.client(Some(7)).sound_alikes("s-1", 50).await.unwrap();
+        assert_eq!(ids(scoped), ["s-in"]);
     }
 
     /// Every browsing, searching, starring, genre and home call the scope belongs on sends it.

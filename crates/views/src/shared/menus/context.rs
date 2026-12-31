@@ -5,7 +5,8 @@ use gpui::prelude::*;
 use gpui::{App, ClickEvent, Entity, Pixels, SharedString, Window, div, px};
 use i18n::t;
 use music::features::{
-    FolderEdits, PlaylistVisibility, PublicService, Radio, ServerShares, SmartPlaylists, Stations,
+    FolderEdits, PlaylistVisibility, PublicService, Radio, ServerShares, SmartPlaylists,
+    SoundAlikes, Stations,
 };
 use music::universal::Lookup;
 use music::{
@@ -475,6 +476,21 @@ impl ItemMenu {
                     MenuItem::disabled,
                 )
         });
+        let alikes = Sonora::global(cx)
+            .session
+            .read(cx)
+            .features_of(shelf)
+            .has::<dyn SoundAlikes>();
+        let radio_page = (!many && alikes)
+            .then(|| track.id.clone())
+            .flatten()
+            .map(|id| {
+                MenuItem::new("go-to-song-radio", t!("menu-go-to-song-radio"))
+                    .icon("icons/radio.svg")
+                    .on_click(move |_, _, cx| {
+                        navigate(Destination::SongRadio(id.to_string().into()), cx)
+                    })
+            });
         let album = (!many
             && !columns.album
             && (track.album_id.is_none() || track.album_id.as_ref() != current_album))
@@ -609,7 +625,12 @@ impl ItemMenu {
                     .chain(repost)
                     .collect(),
                 vec![next, queue, last],
-                album.into_iter().chain(artist).chain(radio).collect(),
+                album
+                    .into_iter()
+                    .chain(artist)
+                    .chain(radio_page)
+                    .chain(radio)
+                    .collect(),
                 details
                     .into_iter()
                     .chain(edit)

@@ -43,6 +43,7 @@ mod session;
 mod settings;
 mod signal;
 mod song;
+mod song_radio;
 mod sponsorblock;
 mod tags;
 mod tally;
@@ -120,12 +121,14 @@ pub use settings::{
 };
 pub use signal::{Following, Signal};
 pub use song::{SongDetail, SongPageChanged};
+pub use song_radio::SongRadio;
 pub use sponsorblock::SponsorBlock;
 pub use tags::{TagState, Tags};
 pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
 pub use updates::{
-    Channel, Release, UpdateState, Updates, commit, start_staged, updates_itself, version,
+    Channel, Release, UpdateState, Updates, commit, start_staged, take_over,
+    updates_itself, version,
 };
 pub use vault::CACHE_GB_RANGE;
 pub use wake::Wake;

@@ -1,11 +1,17 @@
 //! The rules of smart shuffle, which mixes songs a shuffled collection lacks in with its own.
 //! [`crate::queue::Order`] decides where they go, and this decides where they come from.
 
+use std::sync::Arc;
+
 use anyhow::{Context as _, Result};
-use music::features::{CollectionRadio, Radio, SmartShuffle};
+use async_trait::async_trait;
+use music::features::{CollectionRadio, Radio, SmartShuffle, SoundAlikes};
 use music::{Features, MusicApi, RadioSeed, Track};
 
 use crate::station::{self, dry_after, ran_dry};
+
+/// How many songs like one of the collection's a draw asks for.
+const ALIKES: usize = 25;
 
 /// What recommendations are drawn for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,9 +84,34 @@ impl Supply {
     }
 }
 
-/// Whether a provider with `features` can recommend songs to mix in.
+/// A radio of nothing but songs that sound like its seed, so a collection's recommendations are
+/// blended from them the way its radio is.
+struct Alike(Arc<dyn SoundAlikes>);
+
+#[async_trait]
+impl Radio for Alike {
+    async fn track_radio(
+        &self,
+        track_id: &str,
+        _from: Option<&str>,
+    ) -> Result<(Vec<Track>, Option<String>)> {
+        Ok((self.0.sound_alikes(track_id, ALIKES).await?, None))
+    }
+}
+
+/// Whether a provider with `features` can recommend songs to mix in. A radio alone is not
+/// enough, since a server may fill one with songs picked at random.
 pub fn offered(features: &Features) -> bool {
-    features.has::<dyn SmartShuffle>() || features.has::<dyn Radio>()
+    features.has::<dyn SmartShuffle>() || features.has::<dyn SoundAlikes>()
+}
+
+/// What the recommendations are blended from: the songs that sound like the collection's, or the
+/// provider's radio where it cannot tell.
+fn blended(features: &Features) -> Option<Arc<dyn Radio>> {
+    match features.get::<dyn SoundAlikes>() {
+        Some(alikes) => Some(Arc::new(Alike(alikes))),
+        None => features.get::<dyn Radio>(),
+    }
 }
 
 /// Draws recommendations for `mixed` from `source`, with where the next ones come from. The
@@ -98,15 +129,13 @@ pub async fn draw(
             if let Mixed::Playlist(id) = mixed
                 && let Some(tracks) = recommended(features, id).await
             {
-                let next = features.has::<dyn Radio>().then_some(Source::Radio(None));
+                let next = blended(features).map(|_| Source::Radio(None));
                 return Ok((tracks, next));
             }
             None
         }
     };
-    let radio = features
-        .get::<dyn Radio>()
-        .context("the provider seeds no radio")?;
+    let radio = blended(features).context("the provider recommends no songs")?;
     let (tracks, next) = match mixed {
         Mixed::Playlist(id) => {
             let native = features.get::<dyn CollectionRadio>();
@@ -139,8 +168,63 @@ async fn recommended(features: &Features, playlist_id: &str) -> Option<Vec<Track
 
 #[cfg(test)]
 mod tests {
-    use super::{Source, Supply};
-    use crate::station::DRY_LIMIT;
+    use std::sync::Arc;
+
+    use anyhow::Result;
+    use async_trait::async_trait;
+    use music::features::{Radio, SoundAlikes};
+    use music::{Features, Track, TrackId};
+
+    use super::{Source, Supply, blended, offered};
+    use crate::station::{DRY_LIMIT, songs_radio};
+
+    /// Answers a song named after how it was asked for one.
+    struct Provider;
+
+    fn song(id: String) -> Track {
+        Track {
+            id: Some(TrackId::Provider(id)),
+            playable: true,
+            ..Track::default()
+        }
+    }
+
+    #[async_trait]
+    impl Radio for Provider {
+        async fn track_radio(
+            &self,
+            _: &str,
+            _: Option<&str>,
+        ) -> Result<(Vec<Track>, Option<String>)> {
+            Ok((vec![song("random".to_owned())], None))
+        }
+    }
+
+    #[async_trait]
+    impl SoundAlikes for Provider {
+        async fn sound_alikes(&self, track_id: &str, _: usize) -> Result<Vec<Track>> {
+            Ok(vec![song(format!("like-{track_id}"))])
+        }
+    }
+
+    #[test]
+    fn a_radio_alone_offers_no_smart_shuffle() {
+        let radio = Features::default().with::<dyn Radio>(Arc::new(Provider));
+        assert!(!offered(&radio));
+        assert!(offered(&radio.with::<dyn SoundAlikes>(Arc::new(Provider))));
+    }
+
+    #[test]
+    fn recommendations_come_from_songs_that_sound_alike_over_the_radio() {
+        let features = Features::default()
+            .with::<dyn Radio>(Arc::new(Provider))
+            .with::<dyn SoundAlikes>(Arc::new(Provider));
+        let radio = blended(&features).unwrap();
+        let (tracks, _) =
+            futures::executor::block_on(songs_radio(&*radio, &["a".to_owned()], None)).unwrap();
+        let ids: Vec<_> = tracks.iter().filter_map(Track::provider_id).collect();
+        assert_eq!(ids, ["like-a"]);
+    }
 
     #[test]
     fn a_supply_that_ran_out_starts_over_once_it_brought_something() {

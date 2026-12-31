@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
+- Go to a song's radio, a page of songs that sound like it.
+- Portable copies on Windows update themselves.
 - Edit a Jellyfin server's address or sign-in, and give it a name.
 - Windows media widgets can toggle shuffle and repeat.
 - Radio stations show unsynced lyrics for the song on air.
@@ -31,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Updates install by themselves again on Windows.
 - Apple Music songs that stopped playing after an earlier play work again.
 - Clearing the queue stops its radio or station from refilling.
 - Output devices stay listed while Direct to hardware holds a DAC on Linux.
