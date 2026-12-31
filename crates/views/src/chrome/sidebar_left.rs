@@ -2,20 +2,20 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use ui::{
-    ActiveTheme as _, Card, Deck, DraggedPin, Edge, Label, MenuItem, Panel, Picker, Pin, PinKind,
-    Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Text, Vacancy, drop_gap, drop_into,
-    drop_marker,
+    ActiveTheme as _, Button, Card, Deck, DraggedPin, Edge, Label, MenuItem, Panel, Picker, Pin,
+    PinKind, Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Text, Vacancy, drop_gap,
+    drop_into, drop_marker,
 };
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, FontWeight, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, ScrollHandle, SharedString, svg,
+    AnyElement, App, Context, Div, DragMoveEvent, Entity, FontWeight, MouseButton, MouseDownEvent,
+    Pixels, Point, Render, ScrollHandle, SharedString, Stateful, svg,
 };
 use gpui::{Window, div, px};
 use music::{ItemId, Shape, Track};
-use router::{Destination, Navigation, NavigationEvent, navigate};
+use router::{Destination, LibraryTab, Navigation, NavigationEvent, navigate};
 use state::{
     Addition, AppSettings, Leaving, Library, PinOrigin as _, PinSort, Pins, Playback, Shelf, Slot,
     Sonora, Variant,
@@ -65,6 +65,7 @@ pub(crate) struct SidebarLeft {
     cramped: bool,
     forced: Option<bool>,
     resize: super::SidebarResize,
+    playlists_open: bool,
     pinned_open: bool,
     dropping: bool,
     drop_gap: Option<usize>,
@@ -109,6 +110,7 @@ impl SidebarLeft {
         let open = settings.read(cx).sidebar_open();
         let rail = settings.read(cx).sidebar_rail();
         let pinned_open = settings.read(cx).sidebar_pinned_open();
+        let playlists_open = settings.read(cx).sidebar_playlists_open();
         let trail = router::trail(cx);
 
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
@@ -135,6 +137,7 @@ impl SidebarLeft {
             forced: None,
             cramped: false,
             resize: Default::default(),
+            playlists_open,
             pinned_open,
             dropping: false,
             drop_gap: None,
@@ -391,6 +394,126 @@ impl SidebarLeft {
             .into_any_element()
     }
 
+    /// The playlists: a header, and the rows once it is expanded. Nothing while there are none.
+    fn playlists(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let playlists = self.pins.read(cx).playlists(cx);
+        if playlists.is_empty() {
+            return Vec::new();
+        }
+        let header = self.playlists_header(cx);
+        if !self.playlists_open {
+            return vec![header];
+        }
+
+        let count = playlists.len();
+        let row = self.row_height(window, cx);
+        let deck = Deck::new("sidebar-playlists-deck")
+            .rows((0..count).map(|_| row))
+            .gap(ROW_GAP)
+            .draw(cx.processor(
+                move |this, index: usize, _, cx| match playlists.get(index) {
+                    Some(pin) => this.pin_row(index, pin.clone(), 0, count, cx),
+                    None => div().into_any_element(),
+                },
+            ))
+            .into_any_element();
+        vec![header, deck]
+    }
+
+    /// The header of the playlists, which folds them and opens their page or a new one.
+    fn playlists_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let open = self.playlists_open;
+        if self.folded() {
+            let toggle = nav_icon(
+                "sidebar-playlists-toggle",
+                "nav-playlists",
+                PinKind::Playlist.icon(),
+                match open {
+                    true => theme.foreground,
+                    false => theme.muted_foreground,
+                },
+                theme.sidebar_accent,
+            )
+            .aria_expanded(open)
+            .on_click(cx.listener(|this, _, _, cx| this.flip_playlists(cx)));
+            return div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w_full()
+                .mt(theme.metrics.pad)
+                .mb(px(2.))
+                .child(toggle)
+                .into_any_element();
+        }
+
+        let button = |id: &'static str, icon: &'static str, tooltip: &'static str| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(tooltip)
+                .tint(theme.muted_foreground)
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .min_w_0()
+            .h(theme.metrics.control_small)
+            .pl_2()
+            .pr_1()
+            .mt(theme.metrics.pad)
+            .mb(px(2.))
+            .child(
+                fold_toggle("sidebar-playlists-toggle", "nav-playlists", open, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.flip_playlists(cx))),
+            )
+            .child(
+                button(
+                    "sidebar-new-playlist",
+                    "icons/plus.svg",
+                    "menu-new-playlist",
+                )
+                .on_click(|_, window, cx| {
+                    let edit = Edit::Create {
+                        addition: Addition::Tracks(Vec::new()),
+                        shelf: Shelf::Streaming,
+                    };
+                    PlaylistEditor::open(edit, window, cx);
+                }),
+            )
+            .child(
+                button(
+                    "sidebar-all-playlists",
+                    PinKind::Playlist.icon(),
+                    "sidebar-all-playlists",
+                )
+                .on_click(|_, _, cx| navigate(Destination::Library(LibraryTab::Playlists), cx)),
+            )
+            .into_any_element()
+    }
+
+    fn flip_playlists(&mut self, cx: &mut Context<Self>) {
+        self.playlists_open = !self.playlists_open;
+        let open = self.playlists_open;
+        self.settings.update(cx, |settings, cx| {
+            settings.set_sidebar_playlists_open(open, cx)
+        });
+        cx.notify();
+    }
+
+    /// How tall one entry of the playlists or the pins is.
+    fn row_height(&self, window: &Window, cx: &App) -> Pixels {
+        match self.folded() {
+            true => ui::Card::glance_size(window, cx),
+            false => ui::snapped(cx.theme().metrics.list_row, window),
+        }
+    }
+
     /// The pinned section: its header, and its entries once it is expanded.
     fn pins(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let header = self.pins_header(cx);
@@ -421,10 +544,7 @@ impl SidebarLeft {
 
         let held = pinned.len();
         let count = held + rest.len();
-        let row = match self.folded() {
-            true => ui::Card::glance_size(window, cx),
-            false => ui::snapped(cx.theme().metrics.list_row, window),
-        };
+        let row = self.row_height(window, cx);
         Some(
             Deck::new("sidebar-pins-deck")
                 .rows((0..count).map(|_| row))
@@ -517,33 +637,7 @@ impl SidebarLeft {
     }
 
     fn pins_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let open = self.pinned_open;
-
-        div()
-            .id("sidebar-pins-toggle")
-            .role(Role::Button)
-            .aria_label(i18n::lookup("nav-pinned", None))
-            .aria_expanded(open)
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .child(
-                svg()
-                    .path(icons::path(chevron(open)))
-                    .flex_none()
-                    .size(theme.text(Text::Small))
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                Label::new(i18n::lookup("nav-pinned", None))
-                    .eyebrow()
-                    .min_w_0()
-                    .truncate(),
-            )
+        fold_toggle("sidebar-pins-toggle", "nav-pinned", self.pinned_open, cx)
             .on_click(cx.listener(|this, _, _, cx| this.flip_pins(cx)))
             .into_any_element()
     }
@@ -600,7 +694,7 @@ impl SidebarLeft {
     }
 
     /// One entry. The first `count` of them are the pins, which carry the drop slots. The rest
-    /// is the library underneath, which can be dragged up into the pins but holds no slot.
+    /// is a playlist of the list above or the library underneath, which can be dragged up into the pins but holds no slot.
     fn pin_row(
         &self,
         index: usize,
@@ -857,6 +951,7 @@ impl Render for SidebarLeft {
 
         panels::animate(window, cx);
         let mut rows = self.navigation(window, cx);
+        rows.extend(self.playlists(window, cx));
         rows.extend(self.pins(window, cx));
 
         let overlaid = self.overlays();
@@ -1093,6 +1188,36 @@ fn vacancy() -> AnyElement {
         .h(VACANCY_HEIGHT)
         .px_2()
         .into_any_element()
+}
+
+/// The name of a section with a chevron, which folds the section when pressed.
+fn fold_toggle(id: &'static str, key: &'static str, open: bool, cx: &App) -> Stateful<Div> {
+    let theme = *cx.theme();
+
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(i18n::lookup(key, None))
+        .aria_expanded(open)
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_1()
+        .cursor_pointer()
+        .child(
+            svg()
+                .path(icons::path(chevron(open)))
+                .flex_none()
+                .size(theme.text(Text::Small))
+                .text_color(theme.muted_foreground),
+        )
+        .child(
+            Label::new(i18n::lookup(key, None))
+                .eyebrow()
+                .min_w_0()
+                .truncate(),
+        )
 }
 
 fn chevron(open: bool) -> &'static str {

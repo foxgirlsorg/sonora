@@ -1173,6 +1173,7 @@ struct StateValues {
     filters: HashMap<String, HashMap<String, FilterValue>>,
     views: HashMap<String, Mode>,
     pinned: Vec<Held>,
+    sidebar_playlists_open: bool,
     sidebar_pinned_open: bool,
     sidebar_full_library: bool,
     sidebar_pin_sort: String,
@@ -1218,6 +1219,7 @@ impl Default for StateValues {
             filters: HashMap::new(),
             views: HashMap::new(),
             pinned: Vec::new(),
+            sidebar_playlists_open: true,
             sidebar_pinned_open: false,
             sidebar_full_library: false,
             sidebar_pin_sort: String::new(),
@@ -2907,6 +2909,16 @@ impl AppSettings {
         self.values.general.font = font;
         cx.refresh_windows();
         self.schedule_save(cx);
+    }
+
+    /// Whether the sidebar's list of playlists is expanded, as it is on a first run.
+    pub fn sidebar_playlists_open(&self) -> bool {
+        self.state.sidebar_playlists_open
+    }
+
+    pub fn set_sidebar_playlists_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.state.sidebar_playlists_open = open;
+        self.schedule_state_save(cx);
     }
 
     /// Whether the sidebar's pinned section is expanded. Collapsed on a first run.

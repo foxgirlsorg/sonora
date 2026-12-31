@@ -69,6 +69,8 @@ pub struct Pins {
     laid: OnceCell<Rc<Vec<Pin>>>,
     /// `library` as last laid out, cleared alongside `laid`.
     rest: OnceCell<Rc<Vec<Pin>>>,
+    /// `playlists` as last laid out, cleared alongside `laid`.
+    playlists: OnceCell<Rc<Vec<Pin>>>,
     /// The digest of what the shelves last listed, so a library notify that changed nothing
     /// the sidebar shows does not rebuild it.
     seen: u64,
@@ -154,6 +156,7 @@ impl Pins {
             mirrored: HashMap::new(),
             laid: OnceCell::new(),
             rest: OnceCell::new(),
+            playlists: OnceCell::new(),
             seen: 0,
             parted: HashMap::new(),
             unpinned: None,
@@ -177,9 +180,20 @@ impl Pins {
             .clone()
     }
 
-    /// Everything the shelves in use hold that is not pinned: albums, artists and playlists, laid
-    /// out the same way the pins above them are. Nothing else a provider lists belongs here,
-    /// since the sidebar can only open these three. Built once per change, like `entries`.
+    /// Every playlist of the shelves in use, pinned or not, in the order the library lists them.
+    /// Built once per change, like `entries`.
+    pub fn playlists(&self, cx: &App) -> Rc<Vec<Pin>> {
+        self.playlists
+            .get_or_init(|| {
+                let mut shelved = self.shelved(true, cx);
+                shelved.retain(|pin| pin.kind == PinKind::Playlist);
+                Rc::new(shelved)
+            })
+            .clone()
+    }
+
+    /// Every album, artist and playlist folder the shelves in use hold that is not pinned, laid out
+    /// the same way the pins above them are. The playlists have a list of their own. Built once per change, like `entries`.
     pub fn library(&self, cx: &App) -> Rc<Vec<Pin>> {
         self.rest
             .get_or_init(|| Rc::new(self.gather_library(cx)))
@@ -219,6 +233,7 @@ impl Pins {
     fn forget(&mut self) {
         self.laid.take();
         self.rest.take();
+        self.playlists.take();
     }
 
     /// Forgets the laid-out lists and tells the observers.
@@ -230,7 +245,9 @@ impl Pins {
     fn gather_library(&self, cx: &App) -> Vec<Pin> {
         let pinned = self.dragged(cx);
         let mut rest = self.shelved(false, cx);
-        rest.retain(|pin| !pinned.iter().any(|held| held.same(pin)));
+        rest.retain(|pin| {
+            pin.kind != PinKind::Playlist && !pinned.iter().any(|held| held.same(pin))
+        });
         self.lay_out(&mut rest, cx);
         rest
     }

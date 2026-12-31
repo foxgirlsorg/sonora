@@ -80,6 +80,9 @@ pub struct Panels {
 /// Stored once an arrangement knows of the favorites row, so one saved without it gains the row
 /// and one the listener took it out of stays that way.
 const FAVORITES_OFFERED: &str = "favorites-offered";
+/// Stored once an arrangement knows that the sidebar lists the playlists themselves, so one saved
+/// before that loses the Playlists row and one the listener puts it back into keeps it.
+const PLAYLISTS_LISTED: &str = "playlists-listed";
 
 /// [`Panels`] as `settings.toml` keeps it: item ids by slot id.
 pub(crate) type StoredPanels = BTreeMap<String, Vec<String>>;
@@ -247,7 +250,7 @@ impl Default for Panels {
                 Vec::new(),
                 Vec::new(),
                 vec![Home, Search, History],
-                vec![Songs, Albums, Artists, Playlists, Favorites, Radio],
+                vec![Songs, Albums, Artists, Favorites, Radio],
                 vec![Sessions, Comments, Lyrics, Queue],
                 vec![Fullscreen],
             ],
@@ -305,6 +308,9 @@ impl Panels {
                 .map_or(library.len(), |at| at + 1);
             library.insert(at, Item::Favorites);
         }
+        if !stored.contains_key(PLAYLISTS_LISTED) {
+            panels.hide(Item::Playlists);
+        }
         panels
     }
 
@@ -317,6 +323,7 @@ impl Panels {
             })
             .collect();
         stored.insert(FAVORITES_OFFERED.to_owned(), Vec::new());
+        stored.insert(PLAYLISTS_LISTED.to_owned(), Vec::new());
         stored
     }
 
@@ -430,6 +437,7 @@ fn usual(item: Item) -> Slot {
         Some((slot, _)) => slot,
         None => match item {
             Item::Picks | Item::Releases | Item::Settings | Item::Equalizer => Slot::Sidebar,
+            Item::Playlists => Slot::Library,
             Item::Members => Slot::Player,
             _ => Slot::TitleEnd,
         },
@@ -459,6 +467,15 @@ mod tests {
         let panels = Panels::read(&older);
         assert_eq!(panels.slot(Slot::PlayerEnd), [Item::Fullscreen]);
         assert!(panels.slot(Slot::TitleEnd).is_empty());
+    }
+
+    #[test]
+    fn the_playlists_row_leaves_an_older_sidebar_once() {
+        let older = stored(&[(Slot::Library, &[Item::Songs, Item::Playlists])]);
+        let mut panels = Panels::read(&older);
+        assert!(!panels.holds(Item::Playlists));
+        assert_eq!(panels.show(Item::Playlists), Some(Slot::Library));
+        assert!(Panels::read(&panels.stored()).holds(Item::Playlists));
     }
 
     #[test]
