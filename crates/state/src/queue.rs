@@ -199,15 +199,13 @@ impl Queue {
     pub fn mixes_smartly(&self, cx: &App) -> bool {
         self.order.smart_source().is_some_and(|source| {
             let session = self.session.read(cx);
+            let library = Sonora::global(cx).library.read(cx);
+            // a library still loading has no songs yet, which says nothing about the queue
+            let held = library.state(source.shelf()).tracks().len();
             let whole = source.whence == Whence::Saved
                 && session.shape_of(source.shelf()).is_catalog()
-                && self.order.collection().count()
-                    >= Sonora::global(cx)
-                        .library
-                        .read(cx)
-                        .state(source.shelf())
-                        .tracks()
-                        .len();
+                && held > 0
+                && self.order.collection().count() >= held;
             !whole && logic::smart::offered(session.features_of(source.shelf()))
         })
     }
