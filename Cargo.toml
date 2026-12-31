@@ -4,7 +4,7 @@ members = ["crates/*", "core/crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.55.2"
+version = "0.56.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/sonorahq/sonora"
@@ -81,6 +81,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
