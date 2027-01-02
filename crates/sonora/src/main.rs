@@ -562,7 +562,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             display_id,
             window_background: background,
             titlebar: Some(TitlebarOptions {
-                title: Some("Sonora".into()),
+                title: Some("Tenko".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(traffic_lights),
             }),

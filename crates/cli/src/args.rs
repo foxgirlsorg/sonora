@@ -21,9 +21,9 @@ use crate::item;
 /// shapes are kept apart and joined in `into_command`.
 #[derive(Parser)]
 #[command(
-    name = "sonora",
+    name = "tenko",
     about = "A native, familiar music streaming client",
-    override_usage = "sonora [FILE_OR_LINK]...\n       sonora [--json] <COMMAND>",
+    override_usage = "tenko [FILE_OR_LINK]...\n       tenko [--json] <COMMAND>",
     disable_help_subcommand = true,
     disable_version_flag = true,
     arg = Arg::new("version")
@@ -321,7 +321,7 @@ pub fn completions(shell: Shell) {
     // the version only has to be there for `-v` to build, a script never shows it
     let mut command = Args::command().version(env!("CARGO_PKG_VERSION"));
     let mut script = Vec::new();
-    clap_complete::generate(shell, &mut command, "sonora", &mut script);
+    clap_complete::generate(shell, &mut command, "tenko", &mut script);
     io::stdout().write_all(&script).ok();
 }
 
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn queue_reads_as_a_snapshot_request() {
         let CommandType::Remote(request, format) = parsed(&["queue"]) else {
-            panic!("`sonora queue` should ask the running Sonora");
+            panic!("`sonora queue` should ask the running Tenko");
         };
         assert_eq!(request, Request::Queue(QueueCommand::Snapshot));
         assert_eq!(format, Format::Text);
@@ -584,7 +584,7 @@ mod tests {
     #[test]
     fn queue_json_keeps_the_snapshot_request() {
         let CommandType::Remote(request, format) = parsed(&["queue", "--json"]) else {
-            panic!("`sonora queue --json` should ask the running Sonora");
+            panic!("`sonora queue --json` should ask the running Tenko");
         };
         assert_eq!(request, Request::Queue(QueueCommand::Snapshot));
         assert_eq!(format, Format::Json);
@@ -609,7 +609,7 @@ mod tests {
             (&["queue", "clear"][..], QueueCommand::ClearUpcoming),
         ] {
             let CommandType::Remote(request, _) = parsed(args) else {
-                panic!("a queue edit should ask the running Sonora");
+                panic!("a queue edit should ask the running Tenko");
             };
             assert_eq!(request, Request::Queue(command));
         }
@@ -622,7 +622,7 @@ mod tests {
             (&["lyrics", "--json"], Format::Json),
         ] {
             let CommandType::Remote(request, format) = parsed(args) else {
-                panic!("`sonora lyrics` should ask the running Sonora");
+                panic!("`sonora lyrics` should ask the running Tenko");
             };
             assert_eq!(request, Request::Lyrics);
             assert_eq!(format, expected);
@@ -640,7 +640,7 @@ mod tests {
             (&["mute", "--json"][..], None, Format::Json),
         ] {
             let CommandType::Remote(actual, actual_format) = parsed(args) else {
-                panic!("`sonora mute` should ask the running Sonora");
+                panic!("`sonora mute` should ask the running Tenko");
             };
             assert_eq!(actual, Request::Playback(PlaybackCommand::Mute(switch)));
             assert_eq!(actual_format, format);
@@ -669,7 +669,7 @@ mod tests {
             (&["like", "--json"][..], Request::Like(None), Format::Json),
         ] {
             let CommandType::Remote(actual, actual_format) = parsed(args) else {
-                panic!("`sonora like` should ask the running Sonora");
+                panic!("`sonora like` should ask the running Tenko");
             };
             assert_eq!(actual, request);
             assert_eq!(actual_format, format);
@@ -692,7 +692,7 @@ mod tests {
     fn add_places_a_search_at_a_chosen_position() {
         let CommandType::Remote(request, _) = parsed(&["add", "--at", "3", "-s", "daft", "punk"])
         else {
-            panic!("a search should ask the running Sonora");
+            panic!("a search should ask the running Tenko");
         };
         assert_eq!(
             request,
@@ -772,7 +772,7 @@ mod tests {
             ),
         ] {
             let CommandType::Remote(request, _) = parsed(args) else {
-                panic!("a playlist action should ask the running Sonora");
+                panic!("a playlist action should ask the running Tenko");
             };
             assert_eq!(request, Request::Playlists(command));
         }
@@ -812,7 +812,7 @@ mod tests {
             ),
         ] {
             let CommandType::Remote(actual, _) = parsed(args) else {
-                panic!("a search should ask the running Sonora");
+                panic!("a search should ask the running Tenko");
             };
             assert_eq!(actual, Request::Queue(request));
         }

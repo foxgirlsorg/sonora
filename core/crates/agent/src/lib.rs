@@ -3,12 +3,12 @@
 
 use std::sync::{LazyLock, OnceLock};
 
-const HOME: &str = "https://github.com/sonorahq/sonora";
+const HOME: &str = "https://github.com/foxgirlsorg/tenko_desktop";
 
 static APP: OnceLock<&'static str> = OnceLock::new();
-static NAMED: LazyLock<String> = LazyLock::new(|| format!("sonora/{} ({HOME})", version()));
+static NAMED: LazyLock<String> = LazyLock::new(|| format!("tenko/{} ({HOME})", version()));
 static REACHABLE: LazyLock<String> =
-    LazyLock::new(|| format!("sonora/{} ({HOME}; team@sonorahq.org)", version()));
+    LazyLock::new(|| format!("tenko/{} ({HOME})", version()));
 
 /// Tells every service the version of the app that runs, which an app with releases of its own
 /// does before anything else. Only the first call counts.

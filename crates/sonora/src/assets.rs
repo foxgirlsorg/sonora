@@ -23,6 +23,10 @@ const APP_ICON_SVG: &[u8] = artwork!("windows/sonora.svg");
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const APP_ICON_SVG: &[u8] = artwork!("linux/sonora.svg");
 
+/// The foxgirls.org logo About shows.
+const FOXGIRLS: &str = "brand/foxgirls.svg";
+const FOXGIRLS_SVG: &[u8] = artwork!("brand/foxgirls.svg");
+
 /// RGBA icon sizes shared by X11 windows and status notifier pixmaps.
 #[cfg(target_os = "linux")]
 pub const LINUX_ICONS: &[(u32, &[u8])] = &[
@@ -56,6 +60,9 @@ impl AssetSource for Assets {
         if path == APP_ICON {
             return Ok(Some(Cow::Borrowed(APP_ICON_SVG)));
         }
+        if path == FOXGIRLS {
+            return Ok(Some(Cow::Borrowed(FOXGIRLS_SVG)));
+        }
         if let Some(bytes) = icons::asset(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
@@ -81,7 +88,7 @@ impl AssetSource for Assets {
 /// Matches the installed desktop file for launcher icons and window grouping on Linux.
 pub fn app_id() -> &'static str {
     match cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").exists() {
-        true => "io.github.nolight132.sonora",
-        false => "sonora",
+        true => "org.foxgirls.tenko",
+        false => "tenko",
     }
 }

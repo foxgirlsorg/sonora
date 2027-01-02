@@ -17,7 +17,6 @@ MASTER = ROOT / "assets" / "icon.svg"
 LINUX_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512]
 WINDOWS_SIZES = [16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 256]
 TRAY_SIZES = [18, 36]
-TRAY_STROKE = 3.2
 
 ICNS_TYPES = [
     ("icp4", 16, 1),
@@ -37,14 +36,12 @@ SQUIRCLE_RADIUS = 185.4 / 824
 SQUIRCLE_SMOOTHING = 0.6
 WINDOWS_RADIUS = 0.1875
 
-OPTICAL_STROKE = [(16, 4.0), (24, 3.2), (32, 2.8), (48, 2.3)]
-
 ICON_CANVAS = 1024
 NAMED_COLORS = {"white": "#ffffff", "black": "#000000"}
 
 
 class Master:
-    """Reads the background and equalizer bars shared by the platform icons."""
+    """Reads the background and shapes shared by the platform icons."""
 
     def __init__(self, path):
         if not path.exists():
@@ -65,38 +62,19 @@ class Master:
         rect = svg.find(f"{ns}rect")
         self.background = rect.get("fill") if rect is not None else "white"
 
-        self.bars = []
-        for path_el in svg.iterfind(f"{ns}path"):
-            match = re.fullmatch(
-                r"M(-?[\d.]+) (-?[\d.]+)V(-?[\d.]+)", path_el.get("d").strip()
-            )
-            if not match:
-                sys.exit(f"icons: unsupported path {path_el.get('d')!r}")
-            self.bars.append(tuple(float(n) for n in match.groups()))
-            self.foreground = path_el.get("stroke", "black")
-            self.stroke = float(path_el.get("stroke-width", 2))
-            self.cap = path_el.get("stroke-linecap", "round")
-
-        if not self.bars:
-            sys.exit("icons: master has no bars")
-
-    def glyph(self, stroke):
-        return "\n".join(
-            f'  <path d="M{x} {y0}V{y1}" stroke="{self.foreground}"'
-            f' stroke-width="{stroke:g}" stroke-linecap="{self.cap}"/>'
-            for x, y0, y1 in self.bars
+        shapes = [element for element in svg if element is not rect]
+        if not shapes:
+            sys.exit("icons: master has no shapes")
+        ET.register_namespace("", ns[1:-1])
+        self.art = "\n".join(
+            "  " + ET.tostring(element, encoding="unicode").strip() for element in shapes
         )
 
-
-def stroke_for(pixels, master):
-    """Raises small glyphs to the optical minimum for their displayed size, before any Retina scaling.
-
-    The master stroke wins when it is already thicker, so bars never merge at small sizes.
-    """
-    for limit, width in OPTICAL_STROKE:
-        if pixels <= limit:
-            return max(width, master.stroke)
-    return master.stroke
+    def glyph(self, fill=None):
+        """The mark as drawn, or flattened to one colour for a template image."""
+        if fill is None:
+            return self.art
+        return re.sub(r'fill="#[0-9a-fA-F]{6}"', f'fill="{fill}"', self.art)
 
 
 def squircle(side, radius, smoothing):
@@ -153,7 +131,7 @@ def round_svg(master, pixels):
         f' height="{master.span:g}" viewBox="0 0 {master.span:g} {master.span:g}">\n'
         f'  <circle cx="{half:g}" cy="{half:g}" r="{half:g}"'
         f' fill="{master.background}"/>\n'
-        f"{master.glyph(stroke_for(pixels, master))}\n"
+        f"{master.glyph()}\n"
         f"</svg>\n"
     )
 
@@ -165,7 +143,7 @@ def squircle_svg(master, pixels):
     inset = (canvas - side) / 2
     scale = side / master.span
     path = squircle(side, side * SQUIRCLE_RADIUS, SQUIRCLE_SMOOTHING)
-    glyph = master.glyph(stroke_for(pixels * SQUIRCLE_FILL, master))
+    glyph = master.glyph()
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas:g}"'
         f' height="{canvas:g}" viewBox="0 0 {canvas:g} {canvas:g}">\n'
@@ -186,7 +164,7 @@ def readme_svg(master):
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{master.span:g}"'
         f' height="{master.span:g}" viewBox="0 0 {master.span:g} {master.span:g}">\n'
         f'  <path d="{path}" fill="{master.background}"/>\n'
-        f"{master.glyph(master.stroke)}\n"
+        f"{master.glyph()}\n"
         f"</svg>\n"
     )
 
@@ -195,7 +173,7 @@ def template_svg(master):
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{master.span:g}"'
         f' height="{master.span:g}" viewBox="0 0 {master.span:g} {master.span:g}">\n'
-        f"{master.glyph(max(TRAY_STROKE, master.stroke))}\n"
+        f"{master.glyph("black")}\n"
         f"</svg>\n"
     )
 
@@ -207,17 +185,17 @@ def rounded_svg(master, pixels):
         f' height="{master.span:g}" viewBox="0 0 {master.span:g} {master.span:g}">\n'
         f'  <rect width="{master.span:g}" height="{master.span:g}"'
         f' rx="{radius:g}" ry="{radius:g}" fill="{master.background}"/>\n'
-        f"{master.glyph(stroke_for(pixels, master))}\n"
+        f"{master.glyph()}\n"
         f"</svg>\n"
     )
 
 
 def layer_svg(master):
-    """Draws the bars alone on the Icon Composer canvas, leaving the background to icon.json."""
+    """Draws the mark alone on the Icon Composer canvas, leaving the background to icon.json."""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{ICON_CANVAS}"'
         f' height="{ICON_CANVAS}" viewBox="0 0 {master.span:g} {master.span:g}">\n'
-        f"{master.glyph(master.stroke)}\n"
+        f"{master.glyph()}\n"
         f"</svg>\n"
     )
 

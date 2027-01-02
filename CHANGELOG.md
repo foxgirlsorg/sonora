@@ -7,8 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.58.0] - 2027-01-02
+
 ### Added
 
+- Read what an update brings in a popup before installing it.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
 - Smart shuffle works from anywhere and keeps playing songs that sound alike.
 - The sidebar lists your playlists with their covers above the pins.
@@ -28,6 +31,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Lyrics come from your server when it has them, and other services are asked only when it has none.
+- Sonora is now called Tenko, with a new icon and About page.
+- Updates always follow stable releases.
 - Plain lyrics you scroll yourself stay put until you press follow.
 - The mini player's heart sits beside its close button.
 - Quick picks made from your library include albums and new songs.

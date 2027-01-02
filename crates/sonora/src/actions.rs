@@ -210,7 +210,7 @@ fn menus() -> Vec<Menu> {
         ],
     };
     let mut menus = vec![Menu {
-        name: "Sonora".into(),
+        name: "Tenko".into(),
         disabled: false,
         items: app,
     }];

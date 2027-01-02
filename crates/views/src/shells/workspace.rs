@@ -16,8 +16,8 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Chrome, Footing, Held, PlayerBar, SidebarLeft, SidebarRight, SwipeCue,
-    TitleBarOptions, foot_fade, sheet_cuts, sheet_edge,
+    AppNotice, Chrome, Footing, Held, PlayerBar, ReleaseDialog, SidebarLeft, SidebarRight,
+    SwipeCue, TitleBarOptions, foot_fade, sheet_cuts, sheet_edge,
 };
 use crate::shells::Shell;
 
@@ -38,6 +38,7 @@ pub(crate) struct Workspace {
     settings: Entity<AppSettings>,
     sidebar_right: Entity<SidebarRight>,
     notice: Entity<AppNotice>,
+    release: Entity<ReleaseDialog>,
     swipe_cue: Entity<SwipeCue>,
     content: AnyView,
     /// A screen's own header, floated over the top of the page and outside its transition.
@@ -105,13 +106,15 @@ impl Workspace {
         cx.observe(&sidebar_right, |_, _, cx| cx.notify()).detach();
         let settings = Sonora::global(cx).settings.clone();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        let release = cx.new(ReleaseDialog::new);
 
         Self {
             sidebar,
             player_bar,
             settings,
             sidebar_right,
-            notice: cx.new(AppNotice::new),
+            notice: cx.new(|cx| AppNotice::new(release.clone(), cx)),
+            release,
             swipe_cue: cx.new(SwipeCue::new),
             content,
             header: None,
@@ -647,6 +650,7 @@ impl Render for Workspace {
             // Deferred so the cards sit above the sidebars' resize grips. The root draws the
             // dialogs after the shell, so those still cover them.
             .child(deferred(self.notice.clone()))
+            .child(self.release.clone())
     }
 }
 

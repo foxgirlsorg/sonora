@@ -3,14 +3,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, img, px};
+use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, img};
 use i18n::t;
-use state::{Channel, Contributor, Contributors, UpdateState};
-use ui::{ActiveTheme as _, Avatar, Button, Glowing as _, Label, Switch, Text};
+use state::UpdateState;
+use ui::{ActiveTheme as _, Button, Glowing as _, Label, Switch, Text};
 
 use super::rows::Row;
 use super::{Beside, Group, SettingsView, Slot};
-use crate::shared::confirm::Confirm;
 use crate::shared::format::relative_stamp;
 use crate::shared::row_button::RowButton as _;
 
@@ -18,67 +17,22 @@ use crate::shared::row_button::RowButton as _;
 const MARK_TILE: f32 = 0.5;
 /// The app icon as this platform shows it, registered by the binary's asset source.
 const APP_ICON: &str = "brand/sonora.svg";
-/// How large a team member's avatar draws, as a share of a list thumbnail.
-const AVATAR: f32 = 1.2;
 const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
-const SOURCE_URL: &str = "https://github.com/foxgirlsorg/sonora";
-const CONTRIBUTORS_URL: &str = "https://github.com/sonorahq/sonora/graphs/contributors";
-const AI_URL: &str = "https://sonorahq.org/docs/ai";
-/// How many faces stand for the contributors outside the team.
-const FACES: usize = 6;
-/// How large a face in the stack of other contributors draws, as a share of a list thumbnail.
-const FACE: f32 = 0.6;
-/// How far each face in that stack tucks under the one before it, as a share of its size.
-const FACE_OVERLAP: f32 = 0.3;
-
-#[derive(Clone, Copy)]
-struct Member {
-    login: &'static str,
-    avatar: &'static str,
-    profile: &'static str,
-    role: Role,
-}
-
-#[derive(Clone, Copy)]
-enum Role {
-    LeadMaintainer,
-    Maintainer,
-    Contributor,
-}
-
-impl Role {
-    fn label(self) -> SharedString {
-        match self {
-            Self::LeadMaintainer => t!("settings-role-lead-maintainer"),
-            Self::Maintainer => t!("settings-role-maintainer"),
-            Self::Contributor => t!("settings-role-contributor"),
-        }
-    }
-}
-
-macro_rules! member {
-    ($login:literal, $role:expr) => {
-        Member {
-            login: $login,
-            avatar: concat!("https://github.com/", $login, ".png"),
-            profile: concat!("https://github.com/", $login),
-            role: $role,
-        }
-    };
-}
-
-const MEMBERS: [Member; 5] = [
-    member!("nolight132", Role::LeadMaintainer),
-    member!("zxsleebu", Role::Maintainer),
-    member!("fx-got", Role::Maintainer),
-    member!("Makakashan", Role::Contributor),
-    member!("imizgun", Role::Contributor),
-];
+const SOURCE_URL: &str = "https://github.com/foxgirlsorg/tenko_desktop";
+const WEBSITE: &str = "foxgirls.org";
+const WEBSITE_URL: &str = "https://foxgirls.org";
+const BASE_URL: &str = "https://github.com/sonorahq/sonora";
+/// The foxgirls.org logo, registered by the binary's asset source.
+const LOGO: &str = "brand/foxgirls.svg";
+/// How tall the logo stands, as a share of a list thumbnail.
+const LOGO_HEIGHT: f32 = 1.6;
+/// The logo's width over its height.
+const LOGO_SHAPE: f32 = 0.577;
 
 impl SettingsView {
     pub(super) fn about_groups(&self) -> Vec<Group> {
         let itself = state::updates_itself()
-            .then_some([Slot::AutoUpdate, Slot::Channel])
+            .then_some([Slot::AutoUpdate])
             .into_iter()
             .flatten();
         vec![
@@ -192,24 +146,6 @@ impl SettingsView {
         .into_any_element()
     }
 
-    pub(super) fn channel_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.settings.read(cx).update_channel();
-
-        let choices = ui::TabBar::segmented(
-            "update-channel",
-            Channel::ALL.map(|channel| (channel, channel.label())),
-            current,
-            cx.listener(|this, channel: &Channel, _, cx| {
-                let channel = *channel;
-                this.settings
-                    .update(cx, |settings, cx| settings.set_update_channel(channel, cx));
-            }),
-        )
-        .flex_none();
-
-        Row::tabs(t!("settings-update-channel"), choices).into_any_element()
-    }
-
     /// The row that opens a copy of the current log file in whatever the system reads text
     /// with. It is disabled when the platform names no state or cache folder to log into.
     pub(super) fn log_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -260,9 +196,25 @@ impl SettingsView {
             .gap_5()
             .child(img(APP_ICON).size(tile).flex_none())
             .child(
-                Label::new(t!("common-sonora"))
-                    .title()
-                    .heading("settings-about-name", 2),
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        Label::new(t!("common-sonora"))
+                            .title()
+                            .heading("settings-about-name", 2),
+                    )
+                    .child(
+                        Button::new("based-on")
+                            .ghost()
+                            .small()
+                            .tint(theme.muted_foreground)
+                            .label(t!("settings-based-on"))
+                            .trailing("icons/external-link.svg")
+                            .on_click(|_, _, cx| cx.open_url(BASE_URL)),
+                    ),
             )
     }
 
@@ -278,144 +230,48 @@ impl SettingsView {
             .child(t!("settings-notice"))
     }
 
-    /// The people behind Sonora in one row beside the name of the list, each an avatar over
-    /// their login that asks before opening their GitHub profile. Their roles are left to screen
-    /// readers, which hear them as each link's description. Everyone else who contributed is
-    /// counted under them once GitHub has named them, which the first showing asks it for.
+    /// Who builds the app: the foxgirls.org logo over its name, which opens the site.
     pub(super) fn team(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.contributors
-            .update(cx, |contributors, cx| contributors.want(cx));
-        let others = others(self.contributors.read(cx), cx);
         let theme = *cx.theme();
         let heading = Label::new(t!("settings-team"))
             .eyebrow()
             .flex_1()
             .min_w_0()
             .heading("settings-team", 2);
+        let height = theme.metrics.thumb * LOGO_HEIGHT;
 
-        let members = div()
-            .grid()
-            .grid_cols(MEMBERS.len() as u16)
-            .gap_1()
-            .children(MEMBERS.into_iter().enumerate().map(|(index, member)| {
+        let site = div()
+            .id("settings-website")
+            .role(gpui::accesskit::Role::Link)
+            .aria_label(WEBSITE)
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .py_2()
+            .px_4()
+            .rounded(theme.radius)
+            .cursor_pointer()
+            .on_click(|_, _, cx| cx.open_url(WEBSITE_URL))
+            .child(img(LOGO).h(height).w(height * LOGO_SHAPE))
+            .child(
                 div()
-                    .id(("team-member", index))
-                    .role(gpui::accesskit::Role::Link)
-                    .aria_label(member.login)
-                    .aria_description(member.role.label())
-                    .aria_position_in_set(index + 1)
-                    .aria_size_of_set(MEMBERS.len())
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    .py_2()
-                    .px_1()
-                    .rounded(theme.radius)
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| Confirm::website(member.profile, cx))
-                    .child(Avatar::new(Some(member.avatar)).size(theme.metrics.thumb * AVATAR))
-                    .child(
-                        div()
-                            .max_w_full()
-                            .truncate()
-                            .text_size(theme.text(Text::Small))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(ui::ClippedText::new("login", member.login)),
-                    )
-                    .glowed(theme.secondary_hover)
-            }));
-        Beside::new(
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(members)
-                .when_some(others, |body, others| {
-                    body.child(div().flex().justify_center().child(others))
-                })
-                .child(
-                    div().flex().justify_center().child(
-                        Button::new("settings-ai")
-                            .ghost()
-                            .small()
-                            .tint(theme.muted_foreground)
-                            .label(t!("settings-ai"))
-                            .trailing("icons/external-link.svg")
-                            .on_click(|_, _, cx| Confirm::website(AI_URL, cx)),
-                    ),
-                ),
-        )
-        .label(heading)
-        .indent(true)
+                    .text_size(theme.text(Text::Small))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(WEBSITE),
+            )
+            .glowed(theme.secondary_hover);
+
+        Beside::new(div().flex().justify_center().child(site))
+            .label(heading)
+            .indent(true)
     }
-}
-
-/// The faces of the latest contributors outside the team beside a count of all of them, or
-/// `None` while GitHub has named nobody. The whole pill asks before opening the contributors
-/// graph on GitHub, and it turns square with square corners.
-fn others(contributors: &Contributors, cx: &Context<SettingsView>) -> Option<impl IntoElement> {
-    let outside = |person: &&Contributor| {
-        !MEMBERS
-            .iter()
-            .any(|member| member.login.eq_ignore_ascii_case(&person.login))
-    };
-    let count = contributors.people().iter().filter(outside).count();
-    if count == 0 {
-        return None;
-    }
-    let theme = *cx.theme();
-    let caption = t!("settings-team-others", count = count);
-    let size = theme.metrics.thumb * FACE;
-
-    let faces = div().flex().children(
-        contributors
-            .latest()
-            .filter(outside)
-            .take(FACES)
-            .enumerate()
-            .map(move |(index, person)| {
-                div()
-                    .when(index > 0, |face| face.ml(-size * FACE_OVERLAP))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(theme.background)
-                    .child(Avatar::new(Some(person.avatar.clone())).size(size))
-            }),
-    );
-
-    let pill = div()
-        .id("settings-team-others")
-        .role(gpui::accesskit::Role::Link)
-        .aria_label(caption.clone())
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_1p5()
-        .when_else(
-            theme.radius == px(0.),
-            |pill| pill.rounded_none(),
-            |pill| pill.rounded_full(),
-        )
-        .cursor_pointer()
-        .on_click(|_, _, cx| Confirm::website(CONTRIBUTORS_URL, cx))
-        .child(faces)
-        .child(
-            div()
-                .text_color(theme.muted_foreground)
-                .text_size(theme.text(Text::Small))
-                .child(caption),
-        )
-        .glowed(theme.secondary_hover);
-    Some(pill)
 }
 
 /// Notepad on Windows refuses a file that Sonora still writes to, so the button opens a copy.
 /// `File::open` shares write access, and `fs::copy` documents no share mode.
 fn snapshot(log: &Path) -> io::Result<PathBuf> {
-    let copy = log.with_file_name("sonora.copy.log");
+    let copy = log.with_file_name("tenko.copy.log");
     io::copy(&mut File::open(log)?, &mut File::create(&copy)?)?;
     Ok(copy)
 }

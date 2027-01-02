@@ -793,9 +793,9 @@ async fn stream(
 
 fn device_name(naming: &Naming) -> String {
     let computer = gethostname::gethostname().to_string_lossy().into_owned();
-    let both = format!("Sonora on {computer}");
+    let both = format!("Tenko on {computer}");
     match naming {
-        Naming::App => "Sonora".to_owned(),
+        Naming::App => "Tenko".to_owned(),
         Naming::Computer => computer,
         Naming::Custom(name) if !name.trim().is_empty() => name.trim().to_owned(),
         Naming::AppOnComputer | Naming::Custom(_) => both,

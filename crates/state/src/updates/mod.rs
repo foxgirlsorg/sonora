@@ -1,5 +1,6 @@
 mod build;
 mod install;
+mod notes;
 mod staged;
 
 use std::io::Write as _;
@@ -20,9 +21,10 @@ use install::Install;
 use staged::Staged;
 
 pub use install::take_over;
+pub use notes::Note;
 pub use staged::start_staged;
 
-const RELEASES: &str = "https://api.github.com/repos/foxgirlsorg/sonora/releases";
+const RELEASES: &str = "https://api.github.com/repos/foxgirlsorg/tenko_desktop/releases";
 const SUMS: &str = "SHA256SUMS";
 /// The tag of the one nightly prerelease. The older `nightly` release is immutable and frozen, so
 /// its tag can never be reused.
@@ -44,9 +46,9 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
 /// Held while an update is prepared or cleared away.
 static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) const AGENT: &str = concat!(
-    "sonora/",
+    "tenko/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/foxgirlsorg/sonora)"
+    " (https://github.com/foxgirlsorg/tenko_desktop)"
 );
 
 /// The builds Sonora updates to. Stable follows tagged releases, and Nightly follows the build
@@ -123,12 +125,24 @@ pub fn updates_itself() -> bool {
 pub struct Release {
     pub version: String,
     pub page: String,
+    /// What the release says is new, ready to draw.
+    pub notes: Vec<Note>,
+    /// When the release was published, in Unix seconds.
+    pub published: Option<i64>,
     /// The asset this install updates from, when the release carries one.
     package: Option<Asset>,
     sums: Option<String>,
 }
 
 impl Release {
+    /// How many bytes an update downloads, when the release carries a package for this install.
+    pub fn size(&self) -> Option<u64> {
+        self.package
+            .as_ref()
+            .map(|package| package.size)
+            .filter(|size| *size > 0)
+    }
+
     fn installable(&self) -> bool {
         updates_itself() && self.package.is_some() && self.sums.is_some()
     }
@@ -572,12 +586,12 @@ enum Heard {
     Abandoned,
 }
 
-/// The channel settings ask for and whether updates install themselves, which needs update
+/// The channel to follow, always stable, and whether updates install themselves, which needs update
 /// checks on, automatic installs on and a copy that updates itself.
 fn wishes(settings: &Entity<AppSettings>, cx: &gpui::App) -> (Channel, bool) {
     let settings = settings.read(cx);
     let automatic = updates_itself() && settings.check_updates() && settings.auto_update();
-    (settings.update_channel(), automatic)
+    (Channel::Stable, automatic)
 }
 
 #[derive(Deserialize)]
@@ -587,6 +601,10 @@ struct Published {
     name: Option<String>,
     html_url: String,
     #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
     assets: Vec<Asset>,
 }
 
@@ -594,6 +612,8 @@ struct Published {
 struct Asset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    size: u64,
 }
 
 /// The newest build on `channel`, or `None` when the running build should stay.
@@ -639,6 +659,11 @@ async fn latest(http: &reqwest::Client, channel: Channel) -> Result<Option<Relea
     Ok(Some(Release {
         version,
         page: published.html_url,
+        notes: notes::parse(published.body.as_deref().unwrap_or_default()),
+        published: published
+            .published_at
+            .and_then(|at| at.parse::<jiff::Timestamp>().ok())
+            .map(|at| at.as_second()),
         package,
         sums,
     }))
@@ -715,7 +740,8 @@ async fn download(
         .text()
         .await
         .context("cannot read the checksums")?;
-    let expected = listed_sum(&listed, &package.name).context("the release lists no checksum for the update")?;
+    let expected = listed_sum(&listed, &package.name)
+        .context("the release lists no checksum for the update")?;
 
     let mut response = http
         .get(&package.browser_download_url)

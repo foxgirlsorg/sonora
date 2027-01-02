@@ -14,7 +14,7 @@ use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Equalizer, Io, Outputs, Playback, Session,
+    AppSettings, Equalizer, Io, Outputs, Playback, Session,
     SessionState, Sleep, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
@@ -177,7 +177,6 @@ enum Slot {
     Version,
     Updates,
     AutoUpdate,
-    Channel,
     Log,
     License,
     Source,
@@ -353,7 +352,6 @@ pub struct SettingsView {
     /// Catches every key pressed while a shortcut records, before it does anything else.
     recorder: Option<Subscription>,
     updates: Entity<Updates>,
-    contributors: Entity<Contributors>,
     /// Turns the icon of the button that checks for updates while the check runs.
     update_spin: RefCell<Spin>,
 }
@@ -370,9 +368,6 @@ impl SettingsView {
         let updates = Sonora::global(cx).updates.clone();
         accounts::install(cx);
         cx.observe(&updates, |this, _, cx| this.remeasure(cx))
-            .detach();
-        let contributors = cx.new(|_| Contributors::default());
-        cx.observe(&contributors, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
@@ -460,7 +455,6 @@ impl SettingsView {
         let mut this = Self {
             session,
             updates,
-            contributors,
             update_spin: RefCell::default(),
             storage: None,
             playback,
@@ -1258,10 +1252,6 @@ impl SettingsView {
                 t!("settings-auto-update"),
                 t!("settings-auto-update-detail"),
             ),
-            Slot::Channel => (
-                t!("settings-update-channel"),
-                t!("settings-update-channel-detail"),
-            ),
             Slot::Log => (t!("settings-log"), t!("settings-log-detail")),
             Slot::License => (t!("settings-license"), t!("settings-license-detail")),
             Slot::Source => (t!("settings-source"), t!("settings-source-detail")),
@@ -1355,7 +1345,6 @@ impl SettingsView {
             Slot::Version => self.version_row(window, cx),
             Slot::Updates => self.updates_row(cx),
             Slot::AutoUpdate => self.auto_update_row(cx),
-            Slot::Channel => self.channel_row(cx),
             Slot::Log => self.log_row(cx),
             Slot::License => self.license_row(cx),
             Slot::Source => self.source_row(cx),

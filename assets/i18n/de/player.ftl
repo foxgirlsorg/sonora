@@ -187,10 +187,10 @@ likers-more = Gefällt { $first }, { $second } und { $others ->
    *[other] { $others } weiteren Personen, denen du folgst
 }
 
-mini-player-title = Sonora-Mini-Player
+mini-player-title = Tenko-Mini-Player
 mini-player-new = Mini-Player öffnen
 mini-player-main = Hauptfenster anzeigen
 
 # the audio stream, as volume mixers list it
-output-stream-track = Sonora · { $title } - { $artists }
-output-stream-title = Sonora · { $title }
+output-stream-track = Tenko · { $title } - { $artists }
+output-stream-title = Tenko · { $title }

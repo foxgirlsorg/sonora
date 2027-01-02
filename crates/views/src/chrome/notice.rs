@@ -16,6 +16,8 @@ use ui::{
     ActiveTheme as _, ArrowRing, Button, Linger, Springs, Sprung, Text, Unfold, corners, spring,
 };
 
+use super::ReleaseDialog;
+
 const ICON: Pixels = px(18.);
 /// The title's line height as a multiple of its size, which the icon centres on.
 const LEADING: f32 = 1.4;
@@ -49,6 +51,7 @@ pub(crate) struct AppNotice {
     updates: Entity<Updates>,
     requirements: Entity<Requirements>,
     settings: Entity<AppSettings>,
+    release: Entity<ReleaseDialog>,
 }
 
 /// One card's content. The layout is shared, so every card closes and silences the same way.
@@ -133,7 +136,7 @@ impl Tone {
 }
 
 impl AppNotice {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(release: Entity<ReleaseDialog>, cx: &mut Context<Self>) -> Self {
         let sonora = Sonora::global(cx);
         let updates = sonora.updates.clone();
         let requirements = sonora.requirements.clone();
@@ -144,6 +147,7 @@ impl AppNotice {
             updates,
             requirements,
             settings,
+            release,
         }
     }
 
@@ -215,7 +219,7 @@ impl AppNotice {
         let running = state::version();
 
         let install = self.updates.clone();
-        let (mark, title, detail, page, action) = match &state {
+        let (mark, title, detail, release, action) = match &state {
             UpdateState::Quiet => return None,
             UpdateState::Offered(release) => (
                 Mark::Icon("icons/circle-arrow-down.svg", Tone::Info),
@@ -224,7 +228,7 @@ impl AppNotice {
                     true => t!("update-detail", running = running),
                     false => t!("update-detail-notes", running = running),
                 }),
-                Some(release.page.clone()),
+                Some(release.clone()),
                 installable.then(|| {
                     Button::new("update-now")
                         .primary()
@@ -239,14 +243,14 @@ impl AppNotice {
                 Mark::Ring(progress),
                 t!("update-downloading", name = release.version.as_str()),
                 Some(t!("update-fetching-detail")),
-                Some(release.page.clone()),
+                Some(release.clone()),
                 None,
             ),
             UpdateState::Ready(release) => (
                 Mark::Icon("icons/circle-check.svg", Tone::Success),
                 t!("update-ready", version = release.version.as_str()),
                 Some(t!("update-ready-detail", running = running)),
-                Some(release.page.clone()),
+                Some(release.clone()),
                 Some(
                     Button::new("update-restart")
                         .primary()
@@ -285,8 +289,16 @@ impl AppNotice {
                 });
                 (t!("update-never"), handler)
             }),
-            link: page
-                .map(|page| link(SharedString::from("update-notes"), t!("update-notes"), page)),
+            link: release.map(|release| {
+                let dialog = self.release.clone();
+                Button::new("update-notes")
+                    .outline()
+                    .small()
+                    .label(t!("update-notes"))
+                    .on_click(move |_, _, cx| {
+                        dialog.update(cx, |dialog, cx| dialog.open(release.clone(), cx));
+                    })
+            }),
             actions: action.into_iter().collect(),
             progress: fetching.then_some(progress),
         })

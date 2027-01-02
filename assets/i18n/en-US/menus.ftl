@@ -31,7 +31,7 @@ menu-move-to-folder = Move to folder
 menu-folder-top = No folder
 menu-view-details = View details
 menu-copy-link = Copy link
-menu-copy-link-universal = Sonora
+menu-copy-link-universal = Tenko
 menu-copy-link-universal-hint = Opens on any service through sono.rs
 menu-copy-local-path = Local path
 menu-select-all = Select all
@@ -129,7 +129,7 @@ playlist-create-shelf = Save to
 playlist-edit-title = Edit playlist
 playlist-cover-choose = Choose picture
 playlist-cover-remove = Remove cover
-playlist-cover-unopenable = Sonora can't open this file
+playlist-cover-unopenable = Tenko can't open this file
 playlist-cover-too-large = This picture is larger than 40 MB
 playlist-cover-not-a-picture = This file is not a JPEG, PNG or WebP picture
 
@@ -186,9 +186,9 @@ confirm-delete-track-files = { $count ->
    *[other] The { $count } files will be permanently deleted from disk. This cannot be undone.
     }
 confirm-uninstall-widevine-title = Uninstall the Widevine module?
-confirm-uninstall-widevine = Sonora deletes the copy it downloaded from Google. { -protected-tracks } stop playing until it is downloaded again.
+confirm-uninstall-widevine = Tenko deletes the copy it downloaded from Google. { -protected-tracks } stop playing until it is downloaded again.
 confirm-remove-soloist-title = Remove Soloist?
-confirm-remove-soloist = Sonora deletes the Soloist program, your API key and its sign-in. Spotify goes back to the built-in player.
+confirm-remove-soloist = Tenko deletes the Soloist program, your API key and its sign-in. Spotify goes back to the built-in player.
 confirm-remove-downloads-title = Remove all downloads?
 confirm-remove-downloads = Every song you downloaded is deleted from this computer, from every service. They stream again until you download them once more.
 confirm-delete-named = Delete “{ $name }”? This cannot be undone.

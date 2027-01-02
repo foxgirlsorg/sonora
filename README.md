@@ -1,269 +1,73 @@
 <div align="center">
 
-<img src="./.github/readme-icon.svg" alt="" width="60" height="60">
+<img src=".github/readme-icon.svg" width="120" alt="Tenko logo" />
 
-<h1>Sonora</h1>
+<h1>TENKO</h1>
 
-<p align="center">
-  <a href="https://sonorahq.org/changelog">Changelog</a>
-  ·
-  <a href="https://sonorahq.org/docs">Docs</a>
-  ·
-  <a href="https://sonorahq.org/faq">FAQ</a>
-</p>
+**A native desktop music player for Navidrome.**
 
-[![Build](https://img.shields.io/github/actions/workflow/status/sonorahq/sonora/release.yml?style=flat-square&label=build)](https://github.com/sonorahq/sonora/actions/workflows/release.yml)
-[![License](https://img.shields.io/github/license/sonorahq/sonora?style=flat-square&label=license&cacheSeconds=3600)](./COPYING)
-![Installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsonora-stats.nolight.dev%2Fcount&query=%24.count&label=Installs&color=blue&style=flat-square)
-\
-[![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/a8N8Tx23rV)
-[![Matrix](https://img.shields.io/badge/Matrix-000000?style=for-the-badge&logo=matrix&logoColor=white)](https://matrix.to/#/#sonora:nolight.dev)
-[![Support us](https://img.shields.io/badge/Support_us-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/R5A72AGYNZ)
+[![Website](https://img.shields.io/badge/Website-foxgirls.org-de6161?style=flat-square)](https://foxgirls.org)
+[![Release](https://img.shields.io/github/v/release/foxgirlsorg/tenko_desktop?style=flat-square&color=de6161&label=Release)](https://github.com/foxgirlsorg/tenko_desktop/releases)
+[![Rust](https://img.shields.io/badge/Rust-1.100-de6161?style=flat-square&logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20|%20macOS%20|%20Linux-de6161?style=flat-square)](https://github.com/foxgirlsorg/tenko_desktop/releases)
+[![License](https://img.shields.io/badge/License-GPL--3.0-de6161?style=flat-square)](COPYING)
 
-### A native, familiar music streaming client
-
-Stream from your favorite services and play local files — all in one **native** app.
 </div>
 
-<div align="center">
-    <table>
-      <tr>
-        <td colspan="2">
-          <img width="1660" height="1030" alt="Fullscreen lyrics of The Emptiness Machine" src="./.github/screenshots/now-playing.png" />
-        </td>
-      </tr>
-      <tr>
-        <td width="50%">
-          <img width="1660" height="1030" alt="The Eternal Blue album with the queue open" src="./.github/screenshots/album.png" />
-        </td>
-        <td width="50%">
-          <img width="1660" height="1030" alt="The Kinokoteikoku artist page with romanized lyrics" src="./.github/screenshots/artist.png" />
-        </td>
-      </tr>
-    </table>
-</div>
-<div align="center">
-    <sub>
-      Adaptive themes are optional. Everything is (or will be) customizable.
-    </sub>
-</div>
+---
 
-> [!IMPORTANT]
-> **Sonora is not a piracy tool.**
->
-> Sonora is not a platform for obtaining or sharing copyrighted material. We will not implement any functions that can be used to export decrypted streams, DRM licenses, content keys, or to convert protected streams into media files.
->
-> Sonora is not designed to circumvent subscriptions or other restrictions put in place by music streaming platforms. If the service demands that you have a valid subscription in order to play back their tracks, so will Sonora.
->
-> Features aimed at ripping, downloading, distributing, or gaining access to protected streaming content are out of scope for the project.
+Tenko plays the music on your own [Navidrome](https://www.navidrome.org/) server, or any other Subsonic or OpenSubsonic server. It is written in Rust with [GPUI](https://github.com/zed-industries/zed), with no web view for an interface. The phone app is [Tenko for Android](https://github.com/foxgirlsorg/tenko).
 
-## Installation
+Tenko is based on [Sonora](https://github.com/sonorahq/sonora), trimmed to one job: your own server.
 
-### macOS
+## Features
 
-Install with [Brew](https://brew.sh/):
+- **Your server's library**: several libraries, playlists and smart playlists
+- **Smart shuffle and song radio**: songs that sound alike, without an end
+- **Playlists in the sidebar**, with their covers
+- **Lyrics** that follow the song, and a fullscreen view
+- **Sound**: equalizer and visualizer
+- **Radio stations** kept on the server
+- **Themes**, a mini player and a command line to control the running app
+- **Updates itself** from GitHub Releases, with the release notes
 
-```sh
-brew install --cask nolight132/tap/sonora
-```
+## Server
 
-Or install the [disk image](https://github.com/sonorahq/sonora/releases/latest), which updates itself.
+Some features depend on what the server can do:
 
-### Linux
+| Feature | Needs |
+| --- | --- |
+| Controlling playback on your other devices | The [foxgirls.org Navidrome fork](https://github.com/foxgirlsorg/navidrome) |
+| Blocked artists | The [foxgirls.org Navidrome fork](https://github.com/foxgirlsorg/navidrome) |
+| Smart shuffle | A sonic similarity plugin such as [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) |
 
-#### Arch
+## Download
 
-Install from the AUR with your AUR helper of choice:
+Builds are on the [GitHub Releases](https://github.com/foxgirlsorg/tenko_desktop/releases) page:
 
-```sh
-yay -S sonora-bin
-```
+| File | What |
+| --- | --- |
+| `Tenko-Setup.exe` | Windows installer |
+| `tenko-v<version>-windows-x64.exe` | Windows, portable |
+| `tenko-v<version>-macos.dmg` | macOS, Apple silicon and Intel |
+| `tenko-v<version>-<arch>.AppImage` | Linux, x86_64 and aarch64 |
 
-Or:
+The releases also carry `Sonora-Setup.exe`, the same installer under its old name, so that older copies can go on updating. The files are not signed, so Windows SmartScreen and macOS Gatekeeper may warn. On Linux, make the AppImage executable before running it.
 
-```sh
-yay -S sonora
-```
+## Building
 
-#### Flatpak
-
-```sh
-flatpak install --user https://sonorahq.github.io/sonora/sonora.flatpakref
-```
-
-#### Snap
-
-Install from the [Snap Store](https://snapcraft.io/sonora): 
-
-```sh
-sudo snap install sonora
-```
-
-#### AppImage
-
-Download from the [latest release](https://github.com/sonorahq/sonora/releases/latest), make it executable and run
-it:
-
-```sh
-chmod +x sonora-*.AppImage
-./sonora-*.AppImage
-```
-
-#### Other distributions
-
-Some distributions package Sonora themselves. [Repology](https://repology.org/project/sonora/versions) lists them.
-
-[![Packaging status](https://repology.org/badge/vertical-allrepos/sonora.svg)](https://repology.org/project/sonora/versions)
-
-### Nix
-
-Pick a channel with the input's ref and install `inputs.sonora.packages.${system}.default`:
-
-```nix
-inputs.sonora.url = "github:sonorahq/sonora/stable";   # the latest release
-inputs.sonora.url = "github:sonorahq/sonora/nightly";  # the nightly
-inputs.sonora.url = "github:sonorahq/sonora";          # main
-```
-
-Every channel is built for x86_64-linux and aarch64-linux and pushed to a binary cache, and `stable` only moves to a
-release once its build is there. Trust the cache and Nix downloads Sonora instead of compiling it:
-
-```nix
-nix.settings = {
-  extra-substituters = [ "https://sonora.cachix.org" ];
-  extra-trusted-public-keys = [ "sonora.cachix.org-1:qbPeDsvZPbwUWHpQS5Oe0bjz5oHAVscHem+MCzwrc9Q=" ];
-};
-```
-
-Building from source on macOS needs Xcode added to the Nix store, because the shaders compile with Apple's Metal compiler.
-
-Configuration with NixOS or Home Manager is provided by the module under `programs.sonora`.
-
-```nix
-{ inputs, ... }: {
-  imports = [ inputs.sonora.nixosModules.default ]; # NixOS
-  # imports = [ inputs.sonora.homeModules.default ]; # Home Manager
-  programs.sonora = {
-    enable = true;
-    settings = {
-      general.provider = "youtube";
-      playback.gapless = true;
-      appearance.theme = "dark";
-    };
-  };
-}
-```
-
-### Windows
-
-#### WinGet
-
-Install with [WinGet](https://github.com/microsoft/winget-cli), which comes with Windows 10 and 11:
+You need [rustup](https://rustup.rs) and [CMake](https://cmake.org), plus the Visual Studio C++ build tools on Windows, Xcode on macOS, or the development packages listed in [the release workflow](.github/workflows/release.yml) on Linux.
 
 ```powershell
-winget install SonoraHQ.Sonora
+git clone https://github.com/foxgirlsorg/tenko_desktop.git
+cd tenko_desktop
+cargo build --release --package sonora
 ```
 
-#### Installer
-
-Download and run the [installer](https://github.com/sonorahq/sonora/releases/latest/download/Sonora-Setup.exe),
-or the [ARM installer](https://github.com/sonorahq/sonora/releases/latest/download/Sonora-Setup-arm64.exe)
-on Windows on ARM.
-
-#### Portable
-
-Download the latest `windows-msvc.exe` for your architecture from [Releases](https://github.com/sonorahq/sonora/releases/latest).
-
-### Nightly
-
-[Nightly builds](https://github.com/sonorahq/sonora/releases/tag/nightly-build) are available.
-
-```sh
-brew install --cask nolight132/tap/sonora-nightly
-yay -S sonora-nightly-bin
-nix run github:sonorahq/sonora/nightly
-```
-
-## Community
-
-Feel free to join our [Discord](https://discord.gg/a8N8Tx23rV) server and [Matrix](https://matrix.to/#/#sonora:nolight.dev) space.
-Discord is the primary one, but we do have a Matrix bridge.
-
-## Translations
-
-<!-- i18n:start -->
-
-| Language | Translated | Coverage |
-| --- | --- | --- |
-| English (`en-US`) | 1724/1724 | 100% |
-| Deutsch (`de`) | 1427/1724 | 83% |
-| Español (`es`) | 1673/1724 | 97% |
-| Català (`ca`) | 1432/1724 | 83% |
-| Français (`fr`) | 1399/1724 | 81% |
-| Italiano (`it`) | 1399/1724 | 81% |
-| Bahasa Indonesia (`id`) | 1685/1724 | 98% |
-| 日本語 (`ja`) | 1399/1724 | 81% |
-| 한국어 (`ko`) | 1724/1724 | 100% |
-| Русский (`ru`) | 1478/1724 | 86% |
-| Українська (`uk`) | 1418/1724 | 82% |
-| Polski (`pl`) | 1399/1724 | 81% |
-| Čeština (`cs`) | 1500/1724 | 87% |
-| Português (Brasil) (`pt-BR`) | 1399/1724 | 81% |
-| Português (Portugal) (`pt-PT`) | 1399/1724 | 81% |
-| 简体中文 (`zh-CN`) | 1399/1724 | 81% |
-| 繁體中文 (`zh-TW`) | 1670/1724 | 97% |
-| Türkçe (`tr`) | 1691/1724 | 98% |
-| Shqip (`sq`) | 1399/1724 | 81% |
-| Tiếng Việt (`vi`) | 1399/1724 | 81% |
-| فارسی (`fa`) | 1685/1724 | 98% |
-
-<!-- i18n:end -->
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=sonorahq%2Fsonora&type=date&logscale=&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=sonorahq/sonora&type=date&legend=top-left" />
- </picture>
-</a>
-
-## Credits
-
-Sonora is built with the help of some incredible open-source projects, including:
-
-- [Zed](https://github.com/zed-industries/zed) — a wonderful editor (~~ab~~)used by all core team members. Conveniently provides `gpui` — their native Rust rendering stack.
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — certain YouTube ideas implemented in [ytmusic-rs](https://github.com/sonorahq/ytmusic-rs) :)
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-The Windows executable and installer are built by GitHub Actions from this repository and signed
-through SignPath. The macOS app and disk image are built the same way, signed with Sonora's
-Developer ID certificate and notarized by Apple.
-
-- Reviewers: members of sonorahq
-- Approvers: [@nolight132](https://github.com/nolight132)
-
-What Sonora sends over the network, and to whom, is described in the
-[privacy policy](docs/PRIVACY.md).
+On GitHub, a push to `main` runs the tests, and a tag `vX.Y.Z` that matches the version in `Cargo.toml` builds every platform and publishes a release.
 
 ## License
 
-Copyright (C) 2026 Sonora Contributors.
+Copyright (c) 2026 Sonora Contributors. Copyright (c) 2024 foxgirls.org.
 
-Sonora is free software, released under the [GNU General Public License version
-3 or later](COPYING).
-
-Sonora is an unofficial client.
-
-The binary also embeds the [Inter](https://github.com/rsms/inter) typeface (SIL
-Open Font License 1.1) and four interchangeable icon sets:
-[Lucide](https://lucide.dev) (ISC), [Iconoir](https://iconoir.com) (MIT),
-[Remix Icon](https://remixicon.com) 4.8.0 (Apache 2.0) and the
-[Solar](https://www.figma.com/community/file/1166831539721848736) Linear set
-(CC BY 4.0, by 480 Design). Each pack keeps its licence beside its files in
-`assets/icons`. [`docs/THIRD-PARTY.md`](docs/THIRD-PARTY.md) lists every bundled dependency.
+Tenko is a modified version of Sonora and free software under the [GNU General Public License version 3 or later](COPYING). It comes with no warranty. [`docs/THIRD-PARTY.md`](docs/THIRD-PARTY.md) lists the bundled dependencies.

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 /// The artwork `artwork!` embeds, relative to the workspace's `assets` folder.
 const ARTWORK: &[&str] = &[
+    "brand/foxgirls.svg",
     "linux/sonora.svg",
     "linux/icons/hicolor/16x16/apps/sonora.png",
     "linux/icons/hicolor/22x22/apps/sonora.png",
@@ -33,8 +34,8 @@ fn main() {
         println!("cargo:rerun-if-changed={icon}");
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon(icon);
-        resource.set("ProductName", "Sonora");
-        resource.set("FileDescription", "Sonora");
+        resource.set("ProductName", "Tenko");
+        resource.set("FileDescription", "Tenko");
         resource.compile().expect("cannot embed the windows icon");
     }
 }

@@ -12,8 +12,8 @@ const UNINSTALLER: &str = "unins000.exe";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D65C17E-79E8-46D7-9A37-42E85E73F738}_is1";
 #[cfg(target_os = "windows")]
 const INSTALLER: &str = match cfg!(target_arch = "aarch64") {
-    true => "Sonora-Setup-arm64.exe",
-    false => "Sonora-Setup.exe",
+    true => "Tenko-Setup-arm64.exe",
+    false => "Tenko-Setup.exe",
 };
 /// How the name of the plain executable a release carries ends.
 #[cfg(target_os = "windows")]
@@ -27,16 +27,6 @@ const AFTER: &str = "SONORA_AFTER";
 /// How long the new portable copy waits for the old one to quit, in milliseconds.
 #[cfg(target_os = "windows")]
 const HANDOVER: u32 = 30_000;
-/// Where Homebrew keeps the stable and the nightly cask, on Apple silicon and on Intel. Any of
-/// them existing means Homebrew owns /Applications/Sonora.app, though not a copy installed
-/// anywhere else.
-#[cfg(target_os = "macos")]
-const CASKROOMS: [&str; 4] = [
-    "/opt/homebrew/Caskroom/sonora",
-    "/opt/homebrew/Caskroom/sonora-nightly",
-    "/usr/local/Caskroom/sonora",
-    "/usr/local/Caskroom/sonora-nightly",
-];
 
 /// How this copy of Sonora was installed, which decides whether it may replace itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +119,7 @@ impl Install {
             #[cfg(target_os = "windows")]
             Self::Portable(exe) => Some(exe.with_file_name(".sonora-update.exe")),
             #[cfg(target_os = "macos")]
-            Self::Bundle(bundle) => Some(bundle.with_file_name(".Sonora.app.update")),
+            Self::Bundle(bundle) => Some(bundle.with_file_name(".Tenko.app.update")),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             Self::AppImage(image) => Some(image.with_file_name(".sonora-update.AppImage")),
             _ => None,
@@ -253,7 +243,7 @@ pub fn take_over() {
 #[cfg(not(target_os = "windows"))]
 pub fn take_over() {}
 
-/// A bundle counts when Sonora runs from its own `.app` in a folder it can write to. Homebrew's,
+/// A bundle counts when Tenko runs from its own `.app` in a folder it can write to.
 /// one in the Nix store, one still on the disk image and one macOS translocated are left alone.
 #[cfg(target_os = "macos")]
 fn detect() -> Install {
@@ -269,12 +259,7 @@ fn detect() -> Install {
     let Some(bundle) = bundle else {
         return Install::Managed;
     };
-    let brewed = bundle.parent() == Some(Path::new("/Applications"))
-        && CASKROOMS
-            .iter()
-            .any(|caskroom| Path::new(caskroom).exists());
-    let foreign = brewed
-        || bundle.starts_with("/nix/store")
+    let foreign = bundle.starts_with("/nix/store")
         || bundle.starts_with("/Volumes")
         || bundle.to_string_lossy().contains("/AppTranslocation/");
     match !foreign && bundle.parent().is_some_and(writable) {
@@ -426,7 +411,7 @@ fn writable(folder: &Path) -> bool {
     }
 }
 
-/// Copies Sonora.app off the disk image into `staged`, a hidden bundle beside the running one.
+/// Copies Tenko.app off the disk image into `staged`, a hidden bundle beside the running one.
 /// Returns the hidden bundle.
 #[cfg(target_os = "macos")]
 fn unpack_bundle(image: &Path, staged: &Path) -> Result<PathBuf> {
@@ -458,7 +443,7 @@ fn unpack_bundle(image: &Path, staged: &Path) -> Result<PathBuf> {
         }
     });
     run(Command::new("/usr/bin/ditto")
-        .arg(mount.path().join("Sonora.app"))
+        .arg(mount.path().join("Tenko.app"))
         .arg(*staged))
     .context("cannot copy the new version off the disk image")?;
     let staged = DropGuard::dismiss(staged);
@@ -472,7 +457,7 @@ fn swap_bundle(staged: &Path, bundle: &Path) -> Result<()> {
     if !staged.is_dir() {
         anyhow::bail!("the unpacked update is gone");
     }
-    let retired = bundle.with_file_name(".Sonora.app.old");
+    let retired = bundle.with_file_name(".Tenko.app.old");
     remove(&retired)?;
     std::fs::rename(bundle, &retired).context("cannot move the old version aside")?;
     let retired = DropGuard::new(retired, |retired: PathBuf| {
@@ -570,10 +555,10 @@ mod tests {
     #[test]
     fn a_portable_copy_takes_the_plain_executable() {
         let portable = Install::Portable("sonora.exe".into());
-        assert!(!portable.wants("Sonora-Setup.exe"));
+        assert!(!portable.wants("Tenko-Setup.exe"));
         assert!(!portable.wants("SHA256SUMS"));
         assert_eq!(
-            portable.wants("sonora-v1.2.3-windows-x64.exe"),
+            portable.wants("tenko-v1.2.3-windows-x64.exe"),
             cfg!(target_arch = "x86_64")
         );
     }
