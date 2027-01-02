@@ -52,7 +52,7 @@ Builds are on the [GitHub Releases](https://github.com/foxgirlsorg/tenko_desktop
 | `tenko-v<version>-macos.dmg` | macOS, Apple silicon and Intel |
 | `tenko-v<version>-<arch>.AppImage` | Linux, x86_64 and aarch64 |
 
-Release 0.58.0 also carries `Sonora-Setup.exe`, the same installer under its old name, so that copies from before the rename can update to it. The files are not signed, so Windows SmartScreen and macOS Gatekeeper may warn. On Linux, make the AppImage executable before running it.
+The files are not signed, so Windows SmartScreen and macOS Gatekeeper may warn. On Linux, make the AppImage executable before running it.
 
 ## Building
 
