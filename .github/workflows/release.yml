@@ -53,8 +53,8 @@ jobs:
         shell: bash
         run: |
           cp target/release/tenko.exe "dist/tenko-${TAG:-dev}-windows-x64.exe"
-          # installed copies up to 0.57.0 update from this name, so every release keeps carrying it
-          cp dist/Tenko-Setup.exe dist/Sonora-Setup.exe
+          # installed copies up to 0.57.0 update from this name; only 0.58.0, the move to Tenko, carries it
+          if [ "$TAG" = v0.58.0 ]; then cp dist/Tenko-Setup.exe dist/Sonora-Setup.exe; fi
       - uses: actions/upload-artifact@v4
         with:
           name: tenko-windows-x64
@@ -187,9 +187,7 @@ jobs:
           cd dist
           sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .
           cat SHA256SUMS
-          for name in Tenko-Setup.exe Sonora-Setup.exe; do
-            grep -q "^[0-9a-f]\{64\}  $name\$" SHA256SUMS
-          done
+          grep -q '^[0-9a-f]\{64\}  Tenko-Setup.exe$' SHA256SUMS
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
