@@ -15,7 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Manage a Navidrome session that another of your devices is in.
 - Share queues of up to 10,000 songs between Navidrome devices.
 - Your Navidrome devices all show and control the one that plays, with its whole queue.
-- Turn on smart shuffle on your other Navidrome devices.
+- Turn on smart shuffle and autoplay on your other Navidrome devices.
 - Jump to earlier songs in another Navidrome device's queue.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
 - Smart shuffle works from anywhere.

@@ -160,6 +160,8 @@ pub struct Snapshot {
     /// Whether the device can be told to shuffle smartly.
     pub smart: bool,
     pub repeat: Option<Repeat>,
+    /// Whether similar songs follow the queue, `None` when the device cannot be told to change it.
+    pub autoplay: Option<bool>,
     /// The wall-clock time at which `position` was measured, absent for play commands.
     pub stamp: Option<SystemTime>,
     /// Whether the rows are the whole queue with their places, so a start takes them as they are.
@@ -192,6 +194,7 @@ impl Snapshot {
             () if self.duration != before.duration => "duration",
             () if self.shuffle != before.shuffle => "shuffle",
             () if self.repeat != before.repeat => "repeat",
+            () if self.autoplay != before.autoplay => "autoplay",
             () if self.position.abs_diff(before.live_position()) > Duration::from_secs(2) => {
                 "position"
             }
@@ -258,6 +261,8 @@ pub enum Command {
     Volume(f32),
     Shuffle(Shuffle),
     Repeat(Repeat),
+    /// Has similar songs follow the queue, or not.
+    Autoplay(bool),
     /// Adds a track to the end of the hand-made queue, with the id of whoever queued it when
     /// the provider says who that is. Sent to another device, `added_by` is left out. The id is
     /// the provider's own, since a file or a station never goes to another device.
@@ -324,7 +329,7 @@ pub struct Device {
 pub struct Rights {
     /// Play, pause, skip, seek and jump within the queue.
     pub playback: bool,
-    /// Start something else, and change shuffle and repeat.
+    /// Start something else, and change shuffle, repeat and autoplay.
     pub start: bool,
     /// Add, remove and move songs in place.
     pub queue: bool,

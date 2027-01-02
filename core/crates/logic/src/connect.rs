@@ -129,6 +129,7 @@ impl Shift {
             shuffle: reported.shuffle,
             smart: reported.smart,
             repeat: reported.repeat,
+            autoplay: reported.autoplay,
             ..(*self.state).clone()
         })
     }
@@ -504,6 +505,7 @@ pub fn started(state: &Snapshot, asked: &Snapshot) -> Option<Snapshot> {
             shuffle: asked.shuffle.or(state.shuffle),
             smart: state.smart,
             repeat: state.repeat,
+            autoplay: state.autoplay,
             ..asked.clone()
         },
         asked.position,

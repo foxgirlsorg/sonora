@@ -16,6 +16,7 @@ use logic::playback::{
 use logic::queue::{Fetched, Landing, Onward, Request, Want, opener};
 use logic::station::{self, Station};
 use music::connect::{self, Command, QueueEdit, Repeat, Shuffle};
+use music::features::Radio;
 use music::vault::Vault;
 use music::{
     Analyzer, Ask, Contributor, Features, Meter, MusicApi, PlaybackConfig,
@@ -1918,10 +1919,37 @@ impl Playback {
         self.preload_internal(next, segue);
     }
 
-    /// Switches the similar tracks behind the queue. Only here a failure to find any is shown, since
-    /// the listener just asked for them.
+    /// Whether this app has a station to keep its queue going. An internet radio station has no end
+    /// for one to follow.
+    pub fn offers_autoplay(&self, cx: &App) -> bool {
+        let session = self.session.read(cx);
+        session.features_of(Shelf::Streaming).has::<dyn Radio>() && !self.listen_mode().live()
+    }
+
+    /// Whether similar tracks follow the queue of the device that has playback, `None` where that
+    /// cannot be changed.
+    pub fn shown_autoplay(&self, cx: &App) -> Option<bool> {
+        match self.steered(cx) {
+            Some(remote) => remote.state.autoplay.filter(|_| remote.rights.start),
+            None => self
+                .offers_autoplay(cx)
+                .then(|| self.queue.read(cx).autoplay()),
+        }
+    }
+
+    /// Flips the similar tracks behind the queue that the player shows.
     pub fn toggle_autoplay(&mut self, cx: &mut Context<Self>) {
-        let on = !self.queue.read(cx).autoplay();
+        if let Some(on) = self.shown_autoplay(cx) {
+            self.set_autoplay(!on, cx);
+        }
+    }
+
+    /// Switches the similar tracks behind the queue, on the other device when one has playback.
+    /// Only here a failure to find any is shown, since the listener just asked for them.
+    pub fn set_autoplay(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.steer(|_| Command::Autoplay(on), cx) {
+            return;
+        }
         self.queue
             .update(cx, |queue, cx| queue.set_autoplay(on, cx));
         self.refill(on, cx);

@@ -86,6 +86,9 @@ struct State {
     /// Whether smart shuffle is on, missing when the device does not offer it.
     #[serde(skip_serializing_if = "Option::is_none")]
     smart: Option<bool>,
+    /// Whether similar songs follow the queue, missing when the device cannot be told to change it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endless: Option<bool>,
     /// Whether the music waits for the song to load, which is no pause.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     held: bool,
@@ -190,6 +193,8 @@ struct Order {
     /// Missing from a device that knows no smart shuffle.
     #[serde(skip_serializing_if = "Option::is_none")]
     smart: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endless: Option<bool>,
     /// The whole queue of a `transfer`, in place of `queue`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     entries: Vec<Entry>,
@@ -917,6 +922,10 @@ impl Worker {
                 repeat: Some(repeat_name(mode).to_owned()),
                 ..action("repeat")
             },
+            Command::Autoplay(on) => Order {
+                endless: Some(on),
+                ..action("endless")
+            },
             Command::Edit(edit) => {
                 let Some(mut order) = self.state_on(target).and_then(|state| {
                     let at = match self.shared_by(target) {
@@ -1024,6 +1033,10 @@ impl Worker {
             }
             "repeat" => match order.repeat.as_deref().and_then(repeat_of) {
                 Some(mode) => Command::Repeat(mode),
+                None => return,
+            },
+            "endless" => match order.endless {
+                Some(on) => Command::Autoplay(on),
                 None => return,
             },
             "jump" => {
@@ -1239,6 +1252,7 @@ impl Worker {
                 // a guest plays along and keeps its own modes
                 shuffle: None,
                 repeat: None,
+                endless: None,
                 ..state.clone()
             }))),
         }
@@ -1705,6 +1719,7 @@ fn state_of(snapshot: &Snapshot) -> State {
         index: at - skipped,
         shuffle: snapshot.shuffle.map(Shuffle::shuffles),
         repeat: snapshot.repeat.map(|mode| repeat_name(mode).to_owned()),
+        endless: snapshot.autoplay,
         jump: true,
         edit: true,
         ..State::default()
@@ -1772,6 +1787,7 @@ fn playback_of(state: &State) -> Snapshot {
         },
         smart: state.smart.is_some(),
         repeat: state.repeat.as_deref().and_then(repeat_of),
+        autoplay: state.endless,
         // a song that waits stays where it is
         stamp: (!state.held).then(SystemTime::now),
         ..Snapshot::default()
@@ -1834,6 +1850,19 @@ mod tests {
         assert!(sent.contains(r#""shuffle":false"#));
         let sent = serde_json::to_string(&state_of(&missing)).unwrap();
         assert!(!sent.contains("shuffle") && !sent.contains("repeat"));
+    }
+
+    #[test]
+    fn autoplay_tells_off_from_missing() {
+        for (json, autoplay) in [
+            (r#"{"songId":"a","endless":false}"#, Some(false)),
+            (r#"{"songId":"a"}"#, None),
+        ] {
+            let now = snapshot_of(&serde_json::from_str::<State>(json).unwrap());
+            assert_eq!(now.autoplay, autoplay);
+            let sent = serde_json::to_string(&state_of(&now)).unwrap();
+            assert_eq!(sent.contains(r#""endless":false"#), autoplay.is_some());
+        }
     }
 
     #[test]

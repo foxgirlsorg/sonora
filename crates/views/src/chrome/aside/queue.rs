@@ -12,12 +12,12 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use i18n::t;
-use music::features::{Radio, SoundAlikes};
+use music::features::SoundAlikes;
 use music::{Contributor, RadioSeed, Shape, Track};
 use router::{Destination, LibraryTab, Link as _};
 use state::{
     ListenMode, Playback, Queue, QueuePosition, QueueSections as Sections, QueueSlot as Slot,
-    QueueView, Shelf, Sonora, Whence,
+    QueueView, Repeat, Shelf, Sonora, Whence,
 };
 use ui::{
     ActiveTheme as _, Avatar, Button, Card, ClippedText, Deselect, Dismiss, DraggedPin, Edge,
@@ -277,39 +277,7 @@ impl QueuePanel {
     fn controls(&self, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
 
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            // Only where a station exists to keep the queue going, and never under an internet
-            // radio station, which has no end for it to follow.
-            .when(
-                Sonora::global(cx)
-                    .session
-                    .read(cx)
-                    .features_of(Shelf::Streaming)
-                    .has::<dyn Radio>()
-                    && !self.playback.read(cx).listen_mode().live(),
-                |this| {
-                    this.child(
-                        Button::new("toggle-radio")
-                            .ghost()
-                            .small()
-                            .icon("icons/radio.svg")
-                            .tooltip("queue-radio")
-                            .aria_toggled(Toggled::from(self.queue.read(cx).suggesting()))
-                            .tint(match self.queue.read(cx).autoplay() {
-                                true => theme.primary,
-                                false => theme.muted_foreground,
-                            })
-                            .disabled(!self.queue.read(cx).suggestions_allowed())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.playback
-                                    .update(cx, |playback, cx| playback.toggle_autoplay(cx));
-                            })),
-                    )
-                },
-            )
+        self.radio_control(cx)
             .child(
                 Button::new("reset-queue")
                     .ghost()
@@ -333,6 +301,38 @@ impl QueuePanel {
                             .update(cx, |playback, cx| playback.clear_queued(cx));
                     })),
             )
+    }
+
+    /// The switch for the similar songs behind the queue that is shown, also another device's. It is
+    /// left out where that cannot be changed.
+    fn radio_control(&self, cx: &mut Context<Self>) -> Div {
+        let theme = *cx.theme();
+        let playback = self.playback.read(cx);
+        let allowed = playback.shown_repeat(cx) != Repeat::All;
+
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .when_some(playback.shown_autoplay(cx), |this, on| {
+                this.child(
+                    Button::new("toggle-radio")
+                        .ghost()
+                        .small()
+                        .icon("icons/radio.svg")
+                        .tooltip("queue-radio")
+                        .aria_toggled(Toggled::from(on && allowed))
+                        .tint(match on {
+                            true => theme.primary,
+                            false => theme.muted_foreground,
+                        })
+                        .disabled(!allowed)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.playback
+                                .update(cx, |playback, cx| playback.toggle_autoplay(cx));
+                        })),
+                )
+            })
     }
 
     /// The upcoming occurrence ids in the order the queue lists them.
@@ -1049,7 +1049,10 @@ impl Render for QueuePanel {
             self.pin(&sections, window, cx);
         }
 
-        let controls = (!remote).then(|| self.controls(cx));
+        let controls = match remote {
+            true => self.radio_control(cx),
+            false => self.controls(cx),
+        };
         div()
             .flex()
             .flex_col()
@@ -1098,7 +1101,7 @@ impl Render for QueuePanel {
                 PanelHeader::new("queue-title")
                     .titled(self.panel.titled)
                     .corner(self.panel.corner)
-                    .when_some(controls, PanelHeader::controls),
+                    .controls(controls),
             )
             .child(
                 div()

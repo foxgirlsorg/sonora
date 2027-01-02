@@ -1556,6 +1556,7 @@ impl Devices {
                 .queue
                 .update(cx, |queue, cx| queue.set_shuffle_mode(mode, cx)),
             Command::Repeat(mode) => self.here(cx, |playback, cx| playback.set_repeat(mode, cx)),
+            Command::Autoplay(on) => self.here(cx, |playback, cx| playback.set_autoplay(on, cx)),
             Command::Enqueue { id, added_by } => self.enqueue(id, added_by, cx),
             Command::Start(start) => self.start(start, cx),
             Command::SetQueue { upcoming } => self.set_queue(upcoming, cx),
@@ -2015,6 +2016,7 @@ impl Devices {
             shuffle: Some(queue.shuffle_mode()),
             smart: queue.mixes_smartly(cx),
             repeat: Some(playback.repeat(cx)),
+            autoplay: playback.offers_autoplay(cx).then(|| queue.autoplay()),
             stamp: Some(SystemTime::now()),
             whole: false,
         })
