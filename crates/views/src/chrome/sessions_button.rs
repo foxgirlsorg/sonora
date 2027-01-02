@@ -116,6 +116,16 @@ impl SessionsButton {
         let mut entries = Vec::new();
         match state.jam() {
             Some(jam) => {
+                if jam.device.is_some() && !jam.owner {
+                    entries.push(
+                        MenuItem::new("jam-here", t!("devices-jam-here"))
+                            .icon("icons/monitor-speaker.svg")
+                            .on_click({
+                                let devices = devices.clone();
+                                move |_, _, cx| devices.update(cx, |devices, _| devices.take_seat())
+                            }),
+                    );
+                }
                 if let Some(link) = jam.link.clone() {
                     entries.push(
                         MenuItem::new("jam-code", t!("devices-jam-code-menu"))

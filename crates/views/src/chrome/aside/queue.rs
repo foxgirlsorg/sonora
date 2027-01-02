@@ -72,8 +72,10 @@ struct RowLook {
     drop_line: Option<Edge>,
     /// Whether the row is a song someone queued by hand, which names who did when it is known.
     queued: bool,
-    /// Whether the row is on another device, where local queue editing is disabled.
+    /// Whether the row is on another device, where rows are not picked together.
     remote: bool,
+    /// Whether the row can be removed and moved.
+    editable: bool,
     /// Whether the provider mixed the song in as a recommendation.
     recommended: bool,
     /// Whether the row is part of the picked selection, which a drag moves together.
@@ -442,6 +444,11 @@ impl QueuePanel {
         cx.notify();
     }
 
+    /// Whether the queue shown is another device's.
+    fn steered(&self, cx: &App) -> bool {
+        self.playback.read(cx).steered(cx).is_some()
+    }
+
     fn set_gap(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -463,7 +470,8 @@ impl QueuePanel {
                 };
                 (!sits).then_some(gap)
             }
-            None => Some(gap),
+            // another device takes songs at the end only
+            None => (!self.steered(cx)).then_some(gap),
         };
         if self.drop_gap != gap {
             self.drop_gap = gap;
@@ -479,6 +487,12 @@ impl QueuePanel {
         let gap = self.drop_gap.take();
         match dropped {
             Dragged::Pin(dragged) => match (dragged.spot(QUEUE), gap) {
+                (Some(held), Some(gap)) if self.steered(cx) => {
+                    if let Some(uid) = self.held_uid(held, cx) {
+                        self.playback
+                            .update(cx, |playback, cx| playback.move_queued(&uid, gap, cx));
+                    }
+                }
                 (Some(held), Some(gap)) => {
                     let rows = self.picked_move(held, cx);
                     self.queue.update(cx, |queue, cx| {
@@ -501,7 +515,7 @@ impl QueuePanel {
     }
 
     /// Removes the dragged row only if it was released past the panel, away from any place that
-    /// takes it, and still names the same occurrence in Sonora's queue.
+    /// takes it, and still names the same occurrence in the queue shown.
     fn remove_dragged(&mut self, cx: &mut Context<Self>) {
         let Some((spot, dragged)) = self.dragged_queue.take() else {
             return;
@@ -509,18 +523,19 @@ impl QueuePanel {
         if !cx.has_active_drag() || !dragged.discards() {
             return;
         }
-        let queue = self.queue.read(cx);
-        if queue.revision() != spot.revision {
-            return;
-        }
-        let Some(uid) = queue
-            .uid(QueuePosition::Upcoming(spot.index))
-            .map(str::to_owned)
-        else {
+        let Some(uid) = self.held_uid(spot, cx) else {
             return;
         };
         self.playback
             .update(cx, |playback, cx| playback.remove_queued(&uid, cx));
+    }
+
+    /// The occurrence a drag holds, unless the queue has changed since the drag began.
+    fn held_uid(&self, spot: Spot, cx: &App) -> Option<String> {
+        let listing = self.playback.read(cx).shown_queue(cx);
+        (listing.revision(cx) == spot.revision)
+            .then(|| listing.uid(QueuePosition::Upcoming(spot.index), cx))
+            .flatten()
     }
 
     fn row(
@@ -534,14 +549,14 @@ impl QueuePanel {
     ) -> gpui::Stateful<gpui::Div> {
         let remote = look.remote;
         let theme = *cx.theme();
-        let queue_index = position.upcoming().filter(|_| !remote);
+        let queue_index = position.upcoming().filter(|_| look.editable);
         let uid = listing.uid(position, cx);
         let remote_pick = listing.remote_pick(position, cx);
         let play_uid = uid.clone();
         let press_pick = remote_pick.clone();
         let press_uid = uid.clone();
         let current = position == QueuePosition::Current;
-        let removable = !remote && !current;
+        let removable = look.editable && !current;
         let title = match position {
             QueuePosition::Past(_) => theme.muted_foreground,
             QueuePosition::Current => theme.primary,
@@ -679,6 +694,13 @@ impl QueuePanel {
                     .tint(theme.muted_foreground)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
+                        if remote {
+                            if let Some(uid) = uid.as_deref() {
+                                this.playback
+                                    .update(cx, |playback, cx| playback.remove_queued(uid, cx));
+                            }
+                            return;
+                        }
                         this.queue.update(cx, |queue, cx| {
                             if let Some(position) =
                                 uid.as_deref().and_then(|uid| queue.position(uid))
@@ -893,6 +915,7 @@ impl QueuePanel {
         cx: &mut Context<Self>,
     ) -> gpui::UniformList {
         let remote = !listing.editable();
+        let editable = listing.rearranges(cx);
         let from = listing
             .origin(cx)
             .and_then(|origin| self.playing_from(&origin, cx));
@@ -957,6 +980,7 @@ impl QueuePanel {
                             drop_line,
                             queued: sections.kind(position) == Some(state::QueueKind::Queued),
                             remote,
+                            editable,
                             recommended: listing.recommended(position, cx),
                             picked: listing.uid(position, cx).is_some_and(|uid| match position {
                                 QueuePosition::Upcoming(_) => selection.holds(&uid),
@@ -1001,6 +1025,7 @@ impl Render for QueuePanel {
         let listing = self.playback.read(cx).shown_queue(cx);
         let sections = listing.sections.clone();
         let remote = !listing.editable();
+        let editable = listing.rearranges(cx);
         let empty = sections.is_empty();
         self.settle_picked(!remote, cx);
         if !cx.has_active_drag() {
@@ -1052,7 +1077,7 @@ impl Render for QueuePanel {
                     let inside = event.bounds.contains(&event.event.position);
                     let held = dragged
                         .spot(QUEUE)
-                        .filter(|spot| !remote && this.queue.read(cx).revision() == spot.revision);
+                        .filter(|spot| editable && this.held_uid(*spot, cx).is_some());
                     // A selection moves within the queue but never leaves it on a drop outside.
                     let group = held.is_some_and(|held| this.picked_move(held, cx).is_some());
                     let spot = held.filter(|_| !group);
@@ -1063,7 +1088,7 @@ impl Render for QueuePanel {
                     }
                 }),
             )
-            .when(!remote, |this| {
+            .when(editable, |this| {
                 this.on_mouse_up_out(
                     gpui::MouseButton::Left,
                     cx.listener(|this, _, _, cx| this.remove_dragged(cx)),
@@ -1083,7 +1108,7 @@ impl Render for QueuePanel {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .when(!remote, |this| {
+                    .when(editable, |this| {
                         this.on_drop(cx.listener(|this, dragged: &DraggedPin, _, cx| {
                             this.land(Dragged::Pin(dragged), cx)
                         }))

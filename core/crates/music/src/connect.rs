@@ -262,8 +262,25 @@ pub enum Command {
     SetQueue {
         upcoming: Vec<QueuedTrack>,
     },
+    /// Changes the queue in place, on a network whose devices take that.
+    Edit(QueueEdit),
     /// Another device took playback over, so this app has to let go of it.
     Released,
+}
+
+/// One change to the queue of the device that plays. A row keeps the uid its own side knows it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QueueEdit {
+    /// Puts tracks after the current one, or at the end of the hand-made queue. `added_by` names
+    /// whoever asked, when it was someone else in a group session.
+    Add {
+        ids: Vec<String>,
+        next: bool,
+        added_by: Option<String>,
+    },
+    Remove(QueuedTrack),
+    /// Moves a row to the place `to` among the upcoming songs, counted without the row.
+    Move { row: QueuedTrack, to: usize },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -289,13 +306,25 @@ pub struct Device {
     pub volume: f32,
 }
 
+/// What the listener may do to playback elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rights {
+    /// Play, pause, skip, seek and jump within the queue.
+    pub playback: bool,
+    /// Start something else, and change shuffle and repeat.
+    pub start: bool,
+    /// Add, remove and move songs in place.
+    pub queue: bool,
+}
+
 /// Playback happening on a device other than this app.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Elsewhere {
     pub device: Device,
-    /// Whether the device is the player that sounds for this app on this computer, as Soloist is.
-    /// It counts as elsewhere only during a Jam, which owns its queue.
+    /// Whether the music also sounds on this computer, as in a Jam that Soloist plays or a session
+    /// this app follows. It counts as elsewhere because the host owns the queue.
     pub ours: bool,
+    pub rights: Rights,
     pub state: std::sync::Arc<Snapshot>,
 }
 
@@ -344,6 +373,12 @@ pub struct Jam {
     pub owner: bool,
     /// The link that invites others, when the listener owns the session.
     pub link: Option<String>,
+    /// Whether guests may control playback and change the queue. `None` where the host has no
+    /// such choice.
+    pub guest_control: Option<bool>,
+    pub guest_queue: Option<bool>,
+    /// The name of the account's other device that is in the session, when this app is not.
+    pub device: Option<String>,
 }
 
 /// A group session a link names, read before the listener joins it.
@@ -382,6 +417,8 @@ pub enum Event {
     JamFailed,
     /// Leaving or ending the group session failed. The session as it stands follows as a `Jam`.
     LeaveFailed,
+    /// Changing what guests may do failed.
+    GuestsFailed,
 }
 
 /// Whether the app joins the device list or only follows the account's playback.
@@ -411,6 +448,10 @@ pub enum Request {
     Peek(String),
     Start,
     Leave,
+    /// Joins the session another of the account's devices is in, in place of that device.
+    TakeSeat,
+    GuestControl(bool),
+    GuestQueue(bool),
     Kick(String),
 }
 

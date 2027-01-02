@@ -15,7 +15,7 @@ use logic::playback::{
 };
 use logic::queue::{Fetched, Landing, Onward, Request, Want, opener};
 use logic::station::{self, Station};
-use music::connect::{self, Command, Repeat, Shuffle};
+use music::connect::{self, Command, QueueEdit, Repeat, Shuffle};
 use music::vault::Vault;
 use music::{
     Analyzer, Ask, Contributor, Features, Meter, MusicApi, PlaybackConfig,
@@ -600,8 +600,8 @@ impl Playback {
         self.steering(cx).map(|(_, steered)| steered)
     }
 
-    /// The other device whose volume the controls change. Soloist plays a Jam on this computer, so
-    /// it keeps this app's own volume.
+    /// The other device whose volume the controls change. A session that plays on this computer
+    /// keeps this app's own volume.
     fn steering_volume(&self, cx: &App) -> Option<(Entity<Devices>, Elsewhere)> {
         self.steering(cx).filter(|(_, steered)| !steered.ours)
     }
@@ -708,11 +708,16 @@ impl Playback {
     }
 
     /// Sends the command `make` builds to the other device that has playback, if one does, and
-    /// says whether it did. A caller that got `true` leaves its own engine and queue alone.
-    fn steer(&self, make: impl FnOnce(&Elsewhere) -> Command, cx: &App) -> bool {
+    /// says whether it did. A caller that got `true` leaves its own engine and queue alone. The
+    /// shuffle and repeat it is for stay with the host of a session.
+    fn steer(&self, make: impl FnOnce(&Elsewhere) -> Command, cx: &mut Context<Self>) -> bool {
         let Some((devices, steered)) = self.steering(cx) else {
             return false;
         };
+        if !steered.rights.start {
+            Toasts::show(Outcome::Info, "toast-jam-host-only", cx);
+            return true;
+        }
         devices.read(cx).control(&steered.device.id, make(&steered));
         true
     }
@@ -868,9 +873,9 @@ impl Playback {
     }
 
     /// The playing engine's spectrum, set to hear the track before or after the volume as the
-    /// visualizer setting asks. Unavailable while another device has playback.
+    /// visualizer setting asks. Unavailable while the music plays only on another device.
     pub fn spectrum(&self, cx: &App) -> Option<Spectrum> {
-        if self.steered(cx).is_some() {
+        if self.steering_volume(cx).is_some() {
             return None;
         }
         let spectrum = self.active_engine()?.spectrum()?;
@@ -1209,10 +1214,10 @@ impl Playback {
     }
 
     /// Removes the upcoming queue row with `uid`, saying whether it was there. The current and
-    /// past rows cannot be removed.
+    /// past rows cannot be removed. On another device that takes it, the change is asked for.
     pub fn remove_queued(&mut self, uid: &str, cx: &mut Context<Self>) -> bool {
-        if self.steered(cx).is_some() {
-            return false;
+        if let Some((devices, _)) = self.steering(cx) {
+            return devices.read(cx).remove_row(uid);
         }
         let Some(index) = self
             .queue
@@ -1228,10 +1233,11 @@ impl Playback {
         true
     }
 
-    /// Moves the upcoming row with `uid` to `gap`, saying whether it could be moved.
+    /// Moves the upcoming row with `uid` to `gap`, saying whether it could be moved. On another
+    /// device that takes it, the change is asked for.
     pub fn move_queued(&mut self, uid: &str, gap: usize, cx: &mut Context<Self>) -> bool {
-        if self.steered(cx).is_some() {
-            return false;
+        if let Some((devices, _)) = self.steering(cx) {
+            return devices.read(cx).move_row(uid, gap);
         }
         let Some(from) = self
             .queue
@@ -1256,9 +1262,9 @@ impl Playback {
     }
 
     /// Puts tracks into the queue at `placement` without a word, or starts playing them when
-    /// nothing is queued. While another device has playback they go to the end of its queue
-    /// instead. Returns where they went, for the toast, or `None` when they started playback or
-    /// went nowhere.
+    /// nothing is queued. While another device has playback they go to its queue instead, always
+    /// to the end on one that takes no other place. Returns where they went, for the toast, or
+    /// `None` when they started playback or went nowhere.
     fn place(
         &mut self,
         tracks: Vec<Track>,
@@ -1271,9 +1277,13 @@ impl Playback {
             return playing.then_some(placement);
         }
         // the device that plays keeps its own queue, whatever this one holds
-        if let Some(sent) = self.queue_elsewhere(&tracks, cx) {
+        if let Some((devices, steered)) = self.steering(cx) {
+            let next = steered.rights.queue
+                && matches!(placement, QueuePlacement::Next | QueuePlacement::Gap(0));
+            let sent = self.queue_elsewhere(&devices, &steered, &tracks, next, cx);
             let placed = match placement {
                 QueuePlacement::Gap(gap) => QueuePlacement::Gap(gap),
+                _ if next => QueuePlacement::Next,
                 _ => QueuePlacement::End,
             };
             return sent.then_some(placed);
@@ -1307,29 +1317,47 @@ impl Playback {
         Some(placement)
     }
 
-    /// Adds tracks to the end of the queue of the other device that has playback, and says
-    /// whether all of them went. `None` while no other device is steered. Local files have no
-    /// place there, so they stay behind with a toast saying so.
-    fn queue_elsewhere(&self, tracks: &[Track], cx: &mut Context<Self>) -> Option<bool> {
-        let (devices, steered) = self.steering(cx)?;
+    /// Adds tracks to the queue of the other device that has playback, after its current song when
+    /// `next` asks for that and at the end otherwise, and says whether all of them went. Local
+    /// files have no place there, so they stay behind with a toast saying so.
+    fn queue_elsewhere(
+        &self,
+        devices: &Entity<Devices>,
+        steered: &Elsewhere,
+        tracks: &[Track],
+        next: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !steered.rights.queue && !steered.rights.start {
+            Toasts::show(Outcome::Info, "toast-jam-queue-locked", cx);
+            return false;
+        }
+        let mut ids = Vec::new();
         let mut kept = false;
         for track in tracks {
             match &track.id {
-                Some(TrackId::Provider(id)) => devices.read(cx).control(
-                    &steered.device.id,
-                    Command::Enqueue {
-                        id: id.clone(),
-                        added_by: None,
-                    },
-                ),
+                Some(TrackId::Provider(id)) => ids.push(id.clone()),
                 Some(TrackId::Local(_) | TrackId::Station(_)) => kept = true,
                 None => {}
             }
         }
+        let send = |command| devices.read(cx).control(&steered.device.id, command);
+        match steered.rights.queue {
+            true if ids.is_empty() => {}
+            true => send(Command::Edit(QueueEdit::Add {
+                ids,
+                next,
+                added_by: None,
+            })),
+            false => ids
+                .into_iter()
+                .map(|id| Command::Enqueue { id, added_by: None })
+                .for_each(send),
+        }
         if kept {
             Toasts::show(Outcome::Info, "toast-queue-local-elsewhere", cx);
         }
-        Some(!kept)
+        !kept
     }
 
     /// Inserts tracks `gap` places into the upcoming list without a word, or starts playing

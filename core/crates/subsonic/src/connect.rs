@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context as _, Result};
 use music::connect::{
     Command, Connect, Device, DeviceKind, Elsewhere, Event, Invite, Jam, JamMember, Mode, Naming,
-    QueueLimits, QueuedTrack, Repeat, Request, Roster, Shuffle, Snapshot, Start,
+    QueueEdit, QueueLimits, QueuedTrack, Repeat, Request, Rights, Roster, Shuffle, Snapshot, Start,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -29,12 +29,16 @@ const MOVE_LIMIT: Duration = Duration::from_secs(20);
 const DRIFT: Duration = Duration::from_secs(3);
 /// The length and alphabet of a session code.
 const CODE_LENGTH: usize = 8;
+/// The target that stands for the host of the session the account takes part in.
+const SESSION: &str = "session";
 /// The queue the account's apps exchange: 50 songs before the current one and 500 in all.
 const QUEUE_LIMITS: QueueLimits = QueueLimits {
     recent: 50,
     upcoming: 449,
     shown: 449,
 };
+/// How many songs one `add` carries, as many as a reported queue.
+const ADD_LIMIT: usize = 500;
 
 /// What a device plays, as the server carries it. Times are in seconds.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -59,6 +63,9 @@ struct State {
     /// Whether the device takes the `jump` command.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     jump: bool,
+    /// Whether the device takes the `add`, `remove` and `move` commands.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    edit: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -78,9 +85,26 @@ struct Listening {
     code: String,
     host: String,
     is_host: bool,
+    guest_control: bool,
+    /// Missing on a server that does not let guests change the queue.
+    guest_queue: Option<bool>,
     members: Vec<String>,
     state: Option<State>,
     age: u64,
+    /// The account's device that takes part, when it is not this one.
+    device_id: String,
+}
+
+impl Listening {
+    /// What a guest may do to the host's playback.
+    fn rights(&self) -> Rights {
+        let edits = self.state.as_ref().is_some_and(|state| state.edit);
+        Rights {
+            playback: self.guest_control,
+            start: false,
+            queue: self.guest_queue == Some(true) && edits,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -91,10 +115,13 @@ struct Invited {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct Devices {
     devices: Vec<Player>,
+    /// The session this app is in.
     session: Option<Listening>,
+    /// A session that only another of the account's devices is in.
+    account_session: Option<Listening>,
     invites: Option<Vec<Invited>>,
 }
 
@@ -107,13 +134,20 @@ struct Order {
     index: usize,
     queue: Vec<String>,
     playing: bool,
-    /// The song `jump` expects at `index`.
+    /// The song `jump`, `remove` and `move` expect at `index`.
     #[serde(skip_serializing_if = "String::is_empty")]
     song_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     shuffle: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     repeat: Option<String>,
+    /// Where a `move` ends, counted without the moved song.
+    to: usize,
+    /// Whether an `add` goes after the current song instead of at the end.
+    next: bool,
+    /// The session member who sent the command, which the server fills in.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    by: String,
 }
 
 /// What the event stream task hands the worker.
@@ -290,8 +324,37 @@ impl Worker {
                 });
                 self.emit(Event::Invite(invite));
             }
+            Request::TakeSeat => {
+                let Some(code) = self.known.account_session.as_ref().map(|s| s.code.clone()) else {
+                    return;
+                };
+                self.take_seat(&code).await;
+            }
+            Request::GuestControl(on) => self.allow_guests("guestControl", on).await,
+            Request::GuestQueue(on) => self.allow_guests("guestQueue", on).await,
             Request::Kick(_) => log::debug!("connect: the server cannot remove a member"),
         }
+    }
+
+    /// Joins the session `code` in place of the account's device that is in it.
+    async fn take_seat(&mut self, code: &str) {
+        self.session(
+            &[("action", "join"), ("code", code), ("move", "true")],
+            Event::JamFailed,
+        )
+        .await
+    }
+
+    async fn allow_guests(&mut self, action: &str, on: bool) {
+        let enabled = match on {
+            true => "true",
+            false => "false",
+        };
+        self.session(
+            &[("action", action), ("enabled", enabled)],
+            Event::GuestsFailed,
+        )
+        .await
     }
 
     async fn session(&mut self, params: &[(&str, &str)], failed: Event) {
@@ -382,8 +445,23 @@ impl Worker {
         }
     }
 
-    /// The state of the device `id`, moved on to where it is by now.
+    /// The session whose host is the one to control when `target` is: the one this app is in, or
+    /// the one that the device `target` follows.
+    fn followed_by(&self, target: &str) -> Option<&Listening> {
+        match (&self.known.session, &self.known.account_session) {
+            (Some(session), _) => Some(session).filter(|s| !s.is_host && target == SESSION),
+            (None, Some(other)) => Some(other).filter(|s| !s.is_host && target == s.device_id),
+            (None, None) => None,
+        }
+    }
+
+    /// The state of the device `id`, or of the host it follows, moved on to where it is by now.
     fn state_on(&self, id: &str) -> Option<State> {
+        if let Some(session) = self.followed_by(id) {
+            let mut state = session.state.clone()?;
+            state.position = position_now(&state, session.age, self.received);
+            return Some(state);
+        }
         let player = self.known.devices.iter().find(|player| player.id == id)?;
         let mut state = player.state.clone()?;
         state.position = position_now(&state, player.age, self.received);
@@ -398,6 +476,14 @@ impl Worker {
         };
         let source = remote.clone().unwrap_or_else(|| self.me.clone());
         if source == target {
+            return;
+        }
+        // the music is the host's, so only which device listens along can change
+        if let Some(code) = self.followed_by(&source).map(|s| s.code.clone()) {
+            match target == self.me {
+                true => self.take_seat(&code).await,
+                false => self.emit(Event::TransferFailed(target)),
+            }
             return;
         }
         let state = match &remote {
@@ -449,10 +535,15 @@ impl Worker {
             song_id: track.id,
             ..action("jump")
         };
+        let target = match self.followed_by(target) {
+            Some(_) => SESSION,
+            None => target,
+        };
         self.order(target, order).await;
     }
 
     async fn control(&mut self, target: &str, command: Command) {
+        let volume = matches!(command, Command::Volume(_));
         let order = match command {
             Command::Play => action("play"),
             Command::Pause => action("pause"),
@@ -512,7 +603,22 @@ impl Worker {
                 repeat: Some(repeat_name(mode).to_owned()),
                 ..action("repeat")
             },
+            Command::Edit(edit) => {
+                let Some(order) = self
+                    .state_on(target)
+                    .and_then(|state| edit_order(&state, edit))
+                else {
+                    return;
+                };
+                order
+            }
             Command::Released => return,
+        };
+        // everything but its own volume is up to the host a device follows, who takes no transfer
+        let target = match self.followed_by(target) {
+            Some(_) if order.action == "transfer" => return,
+            Some(_) if !volume => SESSION,
+            _ => target,
         };
         self.order(target, order).await;
     }
@@ -581,6 +687,12 @@ impl Worker {
                     None => return,
                 }
             }
+            "add" | "remove" | "move" => {
+                match edit_command(self.published.as_deref(), order) {
+                    Some(edit) => Command::Edit(edit),
+                    None => return,
+                }
+            }
             _ => return,
         };
         self.emit(Event::Command(command));
@@ -646,7 +758,9 @@ impl Worker {
     }
 
     fn gathering(&mut self) {
-        let jam = self.known.session.as_ref().map(|session| Jam {
+        let joined = self.known.session.as_ref();
+        let session = joined.or(self.known.account_session.as_ref());
+        let jam = session.map(|session| Jam {
             members: session
                 .members
                 .iter()
@@ -654,6 +768,17 @@ impl Worker {
                 .collect(),
             owner: session.is_host,
             link: Some(session.code.clone()),
+            guest_control: Some(session.guest_control),
+            guest_queue: session.guest_queue,
+            device: match joined {
+                Some(_) => None,
+                None => self
+                    .known
+                    .devices
+                    .iter()
+                    .find(|player| player.id == session.device_id)
+                    .map(|player| player.name.clone()),
+            },
         });
         if jam != self.jam {
             self.jam = jam.clone();
@@ -738,6 +863,12 @@ impl Worker {
             .filter(|player| player.id != self.me)
             .map(device)
             .collect();
+        if let Some(elsewhere) = self.hosted_elsewhere() {
+            return self.emit(Event::Roster(Roster {
+                devices,
+                elsewhere: Some(elsewhere),
+            }));
+        }
         let hidden = self.guest() || self.published.as_ref().is_some_and(|now| now.playing);
         let shown = match hidden {
             true => None,
@@ -749,17 +880,40 @@ impl Worker {
         }
         let elsewhere = shown.and_then(|id| {
             let device = devices.iter().find(|device| device.id == id)?.clone();
-            let state = self
-                .state_on(&id)
-                .map(|state| snapshot_of(&state))
-                .unwrap_or_default();
+            let state = self.state_on(&id).unwrap_or_default();
+            let rights = match self.followed_by(&id) {
+                Some(session) => session.rights(),
+                None => Rights {
+                    playback: true,
+                    start: true,
+                    queue: state.edit,
+                },
+            };
             Some(Elsewhere {
                 device,
                 ours: false,
-                state: Arc::new(state),
+                rights,
+                state: Arc::new(snapshot_of(&state)),
             })
         });
         self.emit(Event::Roster(Roster { devices, elsewhere }));
+    }
+
+    /// The host's playback while this app listens along, whose queue is the one to show.
+    fn hosted_elsewhere(&self) -> Option<Elsewhere> {
+        let session = self.followed_by(SESSION)?;
+        let state = self.state_on(SESSION).filter(|s| !s.song_id.is_empty())?;
+        Some(Elsewhere {
+            device: Device {
+                id: SESSION.to_owned(),
+                name: session.host.clone(),
+                kind: DeviceKind::Other,
+                volume: 1.,
+            },
+            ours: true,
+            rights: session.rights(),
+            state: Arc::new(snapshot_of(&state)),
+        })
     }
 }
 
@@ -930,17 +1084,71 @@ fn place_of(uid: &str) -> Option<usize> {
 /// jump is ignored when none does. The song that plays is played on rather than selected, since
 /// selecting it would pause it.
 fn jump_command(now: &Snapshot, index: usize, id: &str) -> Option<Command> {
-    let (at, row) = now
-        .previous
+    let (at, row) = row_near(now, index, id)?;
+    Some(match now.track.is_some() && at == now.previous.len() {
+        true => Command::Play,
+        false => Command::SelectQueue(row.uid.clone()),
+    })
+}
+
+/// The row of `now` nearest to `index` that holds the song `id`, with its place.
+fn row_near<'a>(now: &'a Snapshot, index: usize, id: &str) -> Option<(usize, &'a QueuedTrack)> {
+    now.previous
         .iter()
         .chain(&now.track)
         .chain(&now.upcoming)
         .enumerate()
         .filter(|(_, row)| row.id == id)
-        .min_by_key(|(at, _)| at.abs_diff(index))?;
-    Some(match now.track.is_some() && at == now.previous.len() {
-        true => Command::Play,
-        false => Command::SelectQueue(row.uid.clone()),
+        .min_by_key(|(at, _)| at.abs_diff(index))
+}
+
+/// What an `add`, `remove` or `move` asks of this app, which reported `now`. The song that plays
+/// stays where it is.
+fn edit_command(now: Option<&Snapshot>, order: Order) -> Option<QueueEdit> {
+    if order.action == "add" {
+        return (!order.queue.is_empty()).then(|| QueueEdit::Add {
+            ids: order.queue,
+            next: order.next,
+            added_by: Some(order.by).filter(|by| !by.is_empty()),
+        });
+    }
+    let now = now?;
+    let (at, row) = row_near(now, order.index, &order.song_id)?;
+    if now.track.is_some() && at == now.previous.len() {
+        return None;
+    }
+    let row = row.clone();
+    Some(match order.action.as_str() {
+        "remove" => QueueEdit::Remove(row),
+        _ => QueueEdit::Move {
+            row,
+            to: order.to.saturating_sub(now.previous.len() + 1),
+        },
+    })
+}
+
+/// `edit` as it is asked of a device that reported `state`.
+fn edit_order(state: &State, edit: QueueEdit) -> Option<Order> {
+    Some(match edit {
+        QueueEdit::Add { mut ids, next, .. } => {
+            ids.truncate(ADD_LIMIT);
+            Order {
+                queue: ids,
+                next,
+                ..action("add")
+            }
+        }
+        QueueEdit::Remove(row) => Order {
+            index: place_of(&row.uid)?,
+            song_id: row.id,
+            ..action("remove")
+        },
+        QueueEdit::Move { row, to } => Order {
+            index: place_of(&row.uid)?,
+            song_id: row.id,
+            to: state.index + 1 + to,
+            ..action("move")
+        },
     })
 }
 
@@ -1005,6 +1213,7 @@ fn state_of(snapshot: &Snapshot) -> State {
         shuffle: snapshot.shuffle.map(Shuffle::shuffles),
         repeat: snapshot.repeat.map(|mode| repeat_name(mode).to_owned()),
         jump: true,
+        edit: true,
         ..State::default()
     }
 }
@@ -1061,9 +1270,12 @@ fn snapshot_of(state: &State) -> Snapshot {
 
 #[cfg(test)]
 mod tests {
-    use music::connect::{Command, Repeat, Shuffle};
+    use music::connect::{Command, QueueEdit, Repeat, Shuffle};
 
-    use super::{State, jump_command, session_code, snapshot_of, state_of};
+    use super::{
+        Devices, Order, State, action, edit_command, edit_order, jump_command, session_code,
+        snapshot_of, state_of,
+    };
 
     fn queue(songs: usize, index: usize) -> State {
         let queue: Vec<String> = (0..songs).map(|at| at.to_string()).collect();
@@ -1121,6 +1333,50 @@ mod tests {
         assert_eq!(jump_command(&now, 0, "3"), select("q3"));
         assert_eq!(jump_command(&now, 2, "2"), Some(Command::Play));
         assert_eq!(jump_command(&now, 2, "9"), None);
+    }
+
+    #[test]
+    fn a_move_lands_where_the_other_device_meant() {
+        let state = queue(6, 2);
+        let now = snapshot_of(&state);
+        // the last song, to the place right after the current one
+        let asked = QueueEdit::Move {
+            row: now.upcoming[2].clone(),
+            to: 0,
+        };
+        let order = edit_order(&state, asked.clone()).unwrap();
+        assert_eq!((order.index, order.to), (5, 3));
+        assert_eq!(edit_command(Some(&now), order), Some(asked));
+    }
+
+    #[test]
+    fn the_playing_song_is_not_removed() {
+        let now = snapshot_of(&queue(3, 1));
+        let remove = |index: usize| Order {
+            index,
+            song_id: index.to_string(),
+            ..action("remove")
+        };
+        assert_eq!(edit_command(Some(&now), remove(1)), None);
+        let last = now.upcoming[0].clone();
+        assert_eq!(
+            edit_command(Some(&now), remove(2)),
+            Some(QueueEdit::Remove(last))
+        );
+    }
+
+    #[test]
+    fn a_guest_has_only_the_rights_the_host_gives() {
+        let rights = |session: &str| {
+            let json = format!(r#"{{"devices":[],"accountSession":{session}}}"#);
+            let known: Devices = serde_json::from_str(&json).unwrap();
+            known.account_session.unwrap().rights()
+        };
+        let open = rights(r#"{"guestControl":true,"guestQueue":true,"state":{"edit":true}}"#);
+        assert!(open.playback && open.queue && !open.start);
+        // an older server says nothing of the queue, and an older host takes no changes
+        assert!(!rights(r#"{"guestControl":true,"state":{"edit":true}}"#).queue);
+        assert!(!rights(r#"{"guestQueue":true,"state":{}}"#).queue);
     }
 
     #[test]

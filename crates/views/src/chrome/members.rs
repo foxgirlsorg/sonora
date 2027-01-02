@@ -5,12 +5,12 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use std::sync::Arc;
 
-use gpui::{Context, Entity, Pixels, Render, SharedString, Window, div, px, svg};
+use gpui::{Context, Div, Entity, Pixels, Render, SharedString, Window, div, px, svg};
 use i18n::t;
 use music::Contributor;
 use music::connect::JamMember;
 use state::{Devices, Sonora};
-use ui::{ActiveTheme as _, Button, Glowing as _, Label, Text, snapped};
+use ui::{ActiveTheme as _, Button, Glowing as _, Label, Switch, Text, snapped};
 
 use crate::chrome::jam;
 
@@ -25,6 +25,10 @@ const PICK_GAP: Pixels = px(1.5);
 struct Gathering {
     owner: bool,
     link: Option<String>,
+    guest_control: Option<bool>,
+    guest_queue: Option<bool>,
+    /// The listener's other device that is in the session in place of this app.
+    device: Option<String>,
 }
 
 pub(crate) struct Members {
@@ -49,17 +53,31 @@ impl Members {
             Gathering {
                 owner: jam.owner,
                 link: jam.link.clone(),
+                guest_control: jam.guest_control,
+                guest_queue: jam.guest_queue,
+                device: jam.device.clone(),
             },
             jam.members.clone(),
         ))
     }
 
     /// The buttons under the faces: the session's code to copy and the way out.
-    fn actions(&self, gathering: Gathering) -> Vec<Button> {
+    fn actions(&self, gathering: &Gathering) -> Vec<Button> {
         let action = |id, icon, label| Button::new(id).ghost().small().icon(icon).label(label);
         let devices = self.devices.clone();
         let mut actions = Vec::new();
-        if let Some(link) = gathering.link {
+        if gathering.device.is_some() && !gathering.owner {
+            let devices = devices.clone();
+            actions.push(
+                action(
+                    "members-jam-here",
+                    "icons/monitor-speaker.svg",
+                    t!("devices-jam-here"),
+                )
+                .on_click(move |_, _, cx| devices.update(cx, |devices, _| devices.take_seat())),
+            );
+        }
+        if let Some(link) = gathering.link.clone() {
             actions.push(
                 action("members-jam-copy", "icons/copy.svg", t!("devices-jam-copy"))
                     .on_click(move |_, _, cx| jam::copy_link(&link, cx)),
@@ -77,6 +95,45 @@ impl Members {
             .on_click(move |_, _, cx| devices.update(cx, |devices, cx| devices.leave(cx))),
         );
         actions
+    }
+
+    /// What the host lets guests do, each with its switch. Empty for a guest.
+    fn guest_switches(&self, gathering: &Gathering) -> Vec<Div> {
+        let choices: [(_, _, _, fn(&Devices, bool)); 2] = [
+            (
+                "members-guest-control",
+                t!("devices-jam-guest-control"),
+                gathering.guest_control,
+                Devices::set_guest_control,
+            ),
+            (
+                "members-guest-queue",
+                t!("devices-jam-guest-queue"),
+                gathering.guest_queue,
+                Devices::set_guest_queue,
+            ),
+        ];
+        choices
+            .into_iter()
+            .filter_map(|(id, label, on, set)| {
+                let on = on.filter(|_| gathering.owner)?;
+                let devices = self.devices.clone();
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .w_full()
+                        .child(div().flex_1().min_w_0().child(label.clone()))
+                        .child(
+                            Switch::new(id, on)
+                                .name(label)
+                                .on_click(move |_, _, cx| set(devices.read(cx), !on)),
+                        ),
+                )
+            })
+            .collect()
     }
 }
 
@@ -114,7 +171,12 @@ impl Render for Members {
 
         let count = people.len();
         let status = t!("devices-jam-people", count = count);
-        let actions = self.actions(gathering);
+        let actions = self.actions(&gathering);
+        let switches = self.guest_switches(&gathering);
+        let place = gathering
+            .device
+            .as_deref()
+            .map(|device| t!("devices-jam-on", device = device));
 
         let picker = picked_by(cx).map(|added| added.id.clone());
         let ring = snapped(PICK_RING, window);
@@ -243,6 +305,9 @@ impl Render for Members {
                                 .child(ui::ClippedText::new("status", status)),
                         ),
                 )
+                .when_some(place, |this, place| {
+                    this.child(Label::new(place).spoken("members-place"))
+                })
                 .child(
                     div()
                         .flex()
@@ -251,7 +316,8 @@ impl Render for Members {
                         .justify_center()
                         .gap_1()
                         .children(actions),
-                ),
+                )
+                .children(switches),
         )
         .child(
             div()

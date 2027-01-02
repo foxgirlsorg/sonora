@@ -53,15 +53,24 @@ impl QueueView {
         }
     }
 
+    /// Whether this is the app's own queue, which takes every kind of edit.
     pub fn editable(&self) -> bool {
         matches!(self.source, Source::Local(_))
     }
 
-    /// Remote queues are read-only; zero is never used to authorize an edit there.
+    /// Whether songs can be removed and moved, which another device may take too.
+    pub fn rearranges(&self, cx: &App) -> bool {
+        match &self.source {
+            Source::Local(_) => true,
+            Source::Remote(devices) => devices.read(cx).queue_editable(),
+        }
+    }
+
+    /// Changes with every change to the queue shown, so an edit made on an older one is dropped.
     pub fn revision(&self, cx: &App) -> u64 {
         match &self.source {
             Source::Local(queue) => queue.read(cx).revision(),
-            Source::Remote(_) => 0,
+            Source::Remote(devices) => devices.read(cx).queue_edition(),
         }
     }
 

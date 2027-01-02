@@ -10,6 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Control shuffle and repeat on your other Navidrome devices.
+- Add, remove and move songs in the queue of another Navidrome device.
+- See the host's queue in a Navidrome session and choose whether guests can change it.
+- Manage a Navidrome session that another of your devices is in.
 - Share queues of up to 500 songs between Navidrome devices.
 - Jump to earlier songs in another Navidrome device's queue.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
