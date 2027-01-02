@@ -81,6 +81,12 @@ pub fn awaits_better(
     priority: &[String],
     worded_first: bool,
 ) -> bool {
+    if shown.source == lyrics::SERVER {
+        return false;
+    }
+    if pending.contains(&lyrics::SERVER) {
+        return true;
+    }
     let place = match lyrics::best_kind(query, &shown.lyrics, worded_first) {
         true => rank_in(priority, shown.source),
         false => usize::MAX,
@@ -88,39 +94,40 @@ pub fn awaits_better(
     pending.iter().any(|name| rank_in(priority, name) < place)
 }
 
-/// Asks every provider at once and sends each one's name and hits for the queried track as
+/// Asks the music server first and the other providers only when it has nothing. Sends each one's name and hits for the queried track as
 /// they arrive. A provider that fails sends its name with no hits, so the receiver knows it is
 /// done. Returns the providers that replied, leaving out any that failed.
 pub async fn gather(
-    providers: Vec<Arc<dyn LyricsProvider>>,
+    mut providers: Vec<Arc<dyn LyricsProvider>>,
     query: LyricsQuery,
     sender: tokio::sync::mpsc::UnboundedSender<Reply>,
 ) -> anyhow::Result<Vec<&'static str>> {
+    let mut answered = Vec::new();
+    let server = providers
+        .iter()
+        .position(|provider| provider.name() == lyrics::SERVER);
+    if let Some(index) = server {
+        let (name, found) = tokio::select! {
+            _ = sender.closed() => return Ok(answered),
+            found = ask(providers.remove(index), query.clone()) => found,
+        };
+        if found.is_some() {
+            answered.push(name);
+        }
+        let found = found.unwrap_or_default();
+        let has_lyrics = !found.is_empty();
+        sender.send((Some(name), found)).ok();
+        if has_lyrics {
+            // The others are done without being asked, so they do not count as answered.
+            for provider in providers.drain(..) {
+                sender.send((Some(provider.name()), Vec::new())).ok();
+            }
+        }
+    }
     let mut tasks = JoinSet::new();
     for provider in providers {
-        let query = query.clone();
-        tasks.spawn(async move {
-            let name = provider.name();
-            let found = provider
-                .search(&query)
-                .await
-                .inspect_err(|error| log::warn!("lyrics: {name} did not answer: {error:#}"))
-                .ok()
-                .map(|mut found| {
-                    // Hits for another track are dropped here, before the lookup holds and
-                    // copies them.
-                    found.retain(|hit| lyrics::matched(&query, hit));
-                    log::debug!(
-                        "lyrics: {name} returned {} matching answer(s) for {}",
-                        found.len(),
-                        query.title
-                    );
-                    found
-                });
-            (name, found)
-        });
+        tasks.spawn(ask(provider, query.clone()));
     }
-    let mut answered = Vec::new();
     while !tasks.is_empty() {
         tokio::select! {
             // Dropping the foreground lookup (including on a provider change) must also
@@ -185,4 +192,28 @@ mod tests {
         assert_eq!(shown[0].source, "synced");
         assert_eq!(shown[0].lyrics, lyrics::plain("first\nsecond"));
     }
+}
+
+/// One provider's name and its hits for the queried track, or `None` when it failed.
+async fn ask(
+    provider: Arc<dyn LyricsProvider>,
+    query: LyricsQuery,
+) -> (&'static str, Option<Vec<LyricsHit>>) {
+    let name = provider.name();
+    let found = provider
+        .search(&query)
+        .await
+        .inspect_err(|error| log::warn!("lyrics: {name} did not answer: {error:#}"))
+        .ok()
+        .map(|mut found| {
+            // Hits for another track are dropped here, before the lookup holds and copies them.
+            found.retain(|hit| lyrics::matched(&query, hit));
+            log::debug!(
+                "lyrics: {name} returned {} matching answer(s) for {}",
+                found.len(),
+                query.title
+            );
+            found
+        });
+    (name, found)
 }

@@ -66,6 +66,15 @@ impl Found {
         if self.usable(query, enabled) {
             asked.retain(|provider| !self.covers(provider));
         }
+        // With lyrics from the server there is no reason to ask anyone else.
+        let served = enabled.contains(&lyrics::SERVER)
+            && self
+                .hits
+                .iter()
+                .any(|hit| hit.source == lyrics::SERVER && lyrics::eligible(query, hit));
+        if served {
+            asked.retain(|provider| provider.name() == lyrics::SERVER);
+        }
         asked
     }
 
