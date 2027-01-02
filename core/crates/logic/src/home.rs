@@ -185,7 +185,7 @@ pub fn played_shelf(plays: &[Track]) -> Option<GenreSection> {
     (!items.is_empty()).then(|| GenreSection {
         title: PLAYED_TITLE.to_owned(),
         items,
-        more: None,
+        more: Some(SectionLink::Shelf("played".to_owned())),
     })
 }
 

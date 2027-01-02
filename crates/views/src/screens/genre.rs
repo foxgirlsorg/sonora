@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
@@ -6,7 +8,7 @@ use gpui::{
 };
 use i18n::t;
 use state::{AppSettings, BrowsePage, GenreDetails, Playback, Sonora};
-use ui::{ActiveTheme as _, Label, Mode, Popovers, Scrollbar, Skeleton, Steady, Text};
+use ui::{ActiveTheme as _, Button, Label, Mode, Popovers, Scrollbar, Skeleton, Steady, Text};
 
 use crate::chrome::{Chrome, Tool, Toolbar, Tooled, tools};
 use crate::shared::cards;
@@ -21,6 +23,8 @@ const SPARSE: usize = 2;
 /// How wide the title skeleton reaches while the genre name is on its way.
 const TITLE_SKELETON: Pixels = px(240.);
 const SECTION: &str = "genre";
+/// How many cards a home shelf opened as a page shows at once.
+const PER_PAGE: usize = 60;
 
 pub(crate) struct GenreView {
     detail: Entity<GenreDetails>,
@@ -32,6 +36,8 @@ pub(crate) struct GenreView {
     popovers: Popovers,
     mode: Mode,
     width: Steady,
+    /// Which page of an opened home shelf is drawn.
+    page: usize,
     me: WeakEntity<Self>,
 }
 
@@ -48,6 +54,7 @@ impl GenreView {
 
         cx.observe(&detail, |this, _, cx| {
             this.shelves.update(cx, |shelves, _| shelves.reset());
+            this.page = 0;
             cx.notify();
         })
         .detach();
@@ -69,6 +76,7 @@ impl GenreView {
             popovers: Popovers::default(),
             mode,
             width: Steady::default(),
+            page: 0,
             me: me.downgrade(),
         }
     }
@@ -133,6 +141,39 @@ impl GenreView {
         )
     }
 
+    /// Previous, where the listener is, and Next, under a shelf longer than one page.
+    fn pager(&self, page: usize, pages: usize, cx: &Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .child(
+                Button::new("genre-previous")
+                    .outline()
+                    .label(t!("common-previous"))
+                    .disabled(page == 0)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.turn(page.saturating_sub(1), cx)),
+                    ),
+            )
+            .child(Label::new(format!("{} / {pages}", page + 1)))
+            .child(
+                Button::new("genre-next")
+                    .outline()
+                    .label(t!("common-next"))
+                    .disabled(page + 1 >= pages)
+                    .on_click(cx.listener(move |this, _, _, cx| this.turn(page + 1, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn turn(&mut self, page: usize, cx: &mut Context<Self>) {
+        self.page = page;
+        self.shelves.update(cx, |shelves, _| shelves.reset());
+        cx.notify();
+    }
+
     /// The page a genre that did not load shows instead of its shelves. Opening the same genre
     /// again is the retry, since a failed load leaves the page empty.
     fn failure(&self, cx: &Context<Self>) -> Option<AnyElement> {
@@ -188,6 +229,7 @@ impl Render for GenreView {
             true => Some(t!("nav-new")),
             false => detail
                 .name()
+                .filter(|name| !name.is_empty())
                 .map(|name| SharedString::from(name.to_owned())),
         };
         let sections = detail.sections();
@@ -198,6 +240,34 @@ impl Render for GenreView {
             Some(BrowsePage::Picks) => sections.len() <= SPARSE,
             Some(BrowsePage::Shelf(_)) => true,
             _ => false,
+        };
+        // A home shelf opened as a page is drawn one page of cards at a time.
+        let paged = match detail.page() {
+            Some(BrowsePage::Shelf(_)) => sections.first().map(|section| {
+                let pages = section.items.len().div_ceil(PER_PAGE).max(1);
+                let page = self.page.min(pages - 1);
+                let shown = GenreSection {
+                    title: section.title.clone(),
+                    items: section
+                        .items
+                        .iter()
+                        .skip(page * PER_PAGE)
+                        .take(PER_PAGE)
+                        .cloned()
+                        .collect(),
+                    more: None,
+                };
+                (shown, page, pages)
+            }),
+            _ => None,
+        };
+        let turned = paged
+            .as_ref()
+            .filter(|(_, _, pages)| *pages > 1)
+            .map(|(_, page, pages)| (*page, *pages));
+        let sections = match paged {
+            Some((shown, _, _)) => Rc::new(vec![shown]),
+            None => sections,
         };
         let shelves = match category_directory(&sections) {
             Some(categories) => vec![shelves::categories(
@@ -252,7 +322,8 @@ impl Render for GenreView {
                                 )
                             })
                             .children(featured)
-                            .children(shelves),
+                            .children(shelves)
+                            .children(turned.map(|(page, pages)| self.pager(page, pages, cx))),
                     ),
             )
             .into_any_element()

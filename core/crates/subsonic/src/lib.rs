@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use music::features::{
     ArtistBios, CollectionRadio, Downloads, Keeps, PlainDownloads, Playcounts, PlaylistArrival,
     PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, RadioStations, ServerShares,
-    SmartPlaylists, SoundAlikes, Transcodes,
+    ShelfPages, SmartPlaylists, SoundAlikes, Transcodes,
 };
 use music::{
     Arrival, Catalog, Connection, Features, Libraries, Library, MusicApi as _, MusicProvider,
@@ -162,8 +162,8 @@ impl SubsonicProvider {
                 Ok(Some(ProviderSession {
                     profile,
                     features: features(&api, covers, smart, shares)
-                .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone())
-                .with_if::<dyn SoundAlikes>(alikes, || api.clone()),
+                        .with_if::<dyn music::features::BlockedArtists>(blocks, || api.clone())
+                        .with_if::<dyn SoundAlikes>(alikes, || api.clone()),
                     api,
                     playback: playback::factory(client),
                     shape: Shape::Catalog(Catalog::Fixed),
@@ -186,6 +186,7 @@ impl SubsonicProvider {
 fn features(client: &Arc<SubsonicClient>, covers: bool, smart: bool, shares: bool) -> Features {
     Features::default()
         .fact(ArtistBios)
+        .with::<dyn ShelfPages>(client.clone())
         .with::<dyn Radio>(client.clone())
         .with::<dyn CollectionRadio>(client.clone())
         .with::<dyn PlaylistOrder>(client.clone())

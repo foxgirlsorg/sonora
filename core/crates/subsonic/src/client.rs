@@ -12,15 +12,16 @@ use music::cover::{self, CoverLimits};
 use music::escape;
 use music::features::{
     CollectionRadio, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, RadioStations,
-    ServerShares, SmartPlaylists, SoundAlikes,
+    ServerShares, ShelfPages, SmartPlaylists, SoundAlikes,
 };
 use music::order;
 use music::smart::SmartPlaylistUpdate;
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, Codec, CoverSize, Genre,
     GenreDetail, GenreItem, GenreSection, HomeFeed, ItemId, MediaKind, MusicApi, Playlist,
-    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SmartPlaylist,
-    SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers, iso_8601_to_epoch,
+    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SectionLink,
+    SmartPlaylist, SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers,
+    iso_8601_to_epoch,
 };
 use opensubsonic::api::lists::AlbumListType;
 use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, Child, Genre as SourceGenre};
@@ -1759,14 +1760,14 @@ impl MusicApi for SubsonicClient {
             sections.push(GenreSection {
                 title: "home-recently-added".to_owned(),
                 items: added.into_iter().map(GenreItem::Album).collect(),
-                more: None,
+                more: Some(SectionLink::Shelf("added".to_owned())),
             });
         }
         if !releases.is_empty() {
             sections.push(GenreSection {
                 title: "home-newest-releases".to_owned(),
                 items: releases.into_iter().map(GenreItem::Album).collect(),
-                more: None,
+                more: Some(SectionLink::Shelf("releases".to_owned())),
             });
         }
         if !frequent.is_empty() {
@@ -1852,6 +1853,61 @@ impl MusicApi for SubsonicClient {
         Ok(albums
             .into_iter()
             .find_map(|album| self.convert_album(album).cover))
+    }
+}
+
+#[async_trait]
+impl ShelfPages for SubsonicClient {
+    async fn shelf_page(&self, shelf: &str) -> Result<GenreDetail> {
+        // the ids the home shelves link by
+        let (kind, title) = match shelf {
+            "played" => (AlbumListType::Recent, "home-recently-played"),
+            "added" => (AlbumListType::Newest, "home-recently-added"),
+            "releases" => (AlbumListType::ByYear, "home-newest-releases"),
+            _ => bail!("no shelf {shelf}"),
+        };
+        let this_year = i32::from(jiff::ZonedDateTime::now().year());
+        let mut paged = Paged::default();
+        let mut albums = Vec::new();
+        let mut offset = 0i32;
+        loop {
+            let mut options = AlbumListOptions::new().size(LIBRARY_PAGE).offset(offset);
+            if shelf == "releases" {
+                options = options.from_year(this_year).to_year(1900);
+            }
+            let page = self
+                .client
+                .get_album_list2(kind, &self.scoped(options))
+                .await
+                .map_err(bare)
+                .with_context(|| format!("cannot load the shelf {shelf}"))?;
+            offset += page.len() as i32;
+            let ids: Vec<String> = page.iter().map(|album| album.id.clone()).collect();
+            let (fresh, turn) = paged.absorb(&ids);
+            albums.extend(
+                page.into_iter()
+                    .zip(fresh)
+                    .filter(|(_, fresh)| *fresh)
+                    .map(|(album, _)| self.convert_album(album)),
+            );
+            match turn {
+                Turn::More => {}
+                Turn::End => break,
+                Turn::Stalled => {
+                    bail!("the server keeps answering the same page of the shelf {shelf}")
+                }
+            }
+        }
+        Ok(GenreDetail {
+            // the one shelf's heading names the page
+            name: String::new(),
+            sections: vec![GenreSection {
+                title: title.to_owned(),
+                items: albums.into_iter().map(GenreItem::Album).collect(),
+                more: None,
+            }],
+            ..Default::default()
+        })
     }
 }
 

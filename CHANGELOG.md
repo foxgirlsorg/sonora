@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.58.1] - 2027-01-02
+
+### Added
+
+- Recently played, Recently added and Newest releases on Home open a page with everything in them.
+
 ## [0.58.0] - 2027-01-02
 
 ### Added
