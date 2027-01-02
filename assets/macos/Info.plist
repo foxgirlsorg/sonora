@@ -5,19 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>sonora</string>
+	<string>tenko</string>
 	<key>CFBundleIconFile</key>
-	<string>sonora</string>
-	<key>CFBundleIconName</key>
-	<string>sonora</string>
+	<string>tenko</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.nolight.sonora</string>
+	<string>org.foxgirls.tenko</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Sonora</string>
+	<string>Tenko</string>
 	<key>CFBundleDisplayName</key>
-	<string>Sonora</string>
+	<string>Tenko</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -28,34 +26,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>Sonora link</string>
+			<string>Tenko link</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>sonora</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>Spotify link</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>spotify</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>Deezer link</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>deezer</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>TIDAL link</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>tidal</string>
 			</array>
 		</dict>
 	</array>
@@ -154,7 +128,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sonora looks for TVs and speakers on your network to cast music to.</string>
+	<string>Tenko looks for TVs and speakers on your network to cast music to.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_googlecast._tcp</string>

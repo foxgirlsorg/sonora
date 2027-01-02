@@ -1,5 +1,6 @@
 name: release
 
+# A tag vX.Y.Z builds every platform and publishes the files.
 on:
   push:
     tags: ["v*"]
@@ -7,59 +8,189 @@ on:
     inputs:
       tag:
         description: Existing tag to build and publish
-        required: true
+        required: false
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+  CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
   windows:
     runs-on: windows-latest
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
       # lets the plain executable replace itself with a newer release
       SONORA_RELEASE: "1"
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
-
       - name: check the tag matches the version
+        if: env.TAG != ''
         shell: bash
-        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
-
-      - name: rust toolchain
-        run: rustup toolchain install
-
+        run: grep -q "^version = \"${TAG#v}\"" Cargo.toml
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-
-      - name: build
-        run: cargo build --release --package sonora
-
-      - name: install Inno Setup
-        run: choco install innosetup --yes --no-progress
-
-      # the updater downloads Sonora-Setup.exe and checks it against SHA256SUMS
+      - run: cargo build --release --package sonora
+      - run: choco install innosetup --yes --no-progress
       - name: build the installer
+        shell: pwsh
         env:
           SONORA_ARCH: x64compatible
-          SONORA_SETUP: Sonora-Setup
-        run: ./packaging/windows/build-installer.ps1 -Version $env:TAG
-
-      - name: checksums
+          SONORA_SETUP: Tenko-Setup
+        run: |
+          $version = if ($env:TAG) { $env:TAG } else { "0.0.0" }
+          ./packaging/windows/build-installer.ps1 -Version $version
+      - name: name the files
         shell: bash
         run: |
-          cp target/release/sonora.exe "dist/sonora-$TAG-windows-x64.exe"
-          cd dist
-          # copies up to 0.55.2 cannot read the star sha256sum puts before a name on Windows
-          sha256sum * | sed 's/ \*/  /' > ../SHA256SUMS && mv ../SHA256SUMS .
-          cat SHA256SUMS
-          grep -q '^[0-9a-f]\{64\}  Sonora-Setup.exe$' SHA256SUMS
+          cp target/release/tenko.exe "dist/tenko-${TAG:-dev}-windows-x64.exe"
+          # installed copies up to 0.57.0 update from this name, so every release keeps carrying it
+          cp dist/Tenko-Setup.exe dist/Sonora-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenko-windows-x64
+          path: dist/*
+          if-no-files-found: error
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: build both architectures
+        run: |
+          cargo build --release --package sonora --target aarch64-apple-darwin
+          cargo build --release --package sonora --target x86_64-apple-darwin
+      # signed ad hoc and not notarized, since there is no Developer ID
+      - name: assemble the disk image
+        run: |
+          set -euo pipefail
+          app=Tenko.app
+          mkdir -p $app/Contents/MacOS $app/Contents/Resources dist staging
+          lipo -create -output $app/Contents/MacOS/tenko \
+            target/aarch64-apple-darwin/release/tenko target/x86_64-apple-darwin/release/tenko
+          cp assets/macos/sonora.icns $app/Contents/Resources/tenko.icns
+          scripts/install-licenses.sh $app/Contents/Resources
+          number="${TAG#v}"
+          number="${number:-0.0.0}"
+          sed "s/@VERSION@/$number/g" assets/macos/Info.plist > $app/Contents/Info.plist
+          plutil -lint $app/Contents/Info.plist
+          jq -n --arg version "$number" --arg commit "$GITHUB_SHA" \
+            '{version: $version, channel: "stable", commit: $commit}' > $app/Contents/Resources/sonora-build.json
+          codesign --force --sign - $app
+          codesign --verify --strict $app
+          cp -R $app staging/
+          ln -s /Applications staging/Applications
+          megabytes=$(du -ms staging | cut -f1)
+          hdiutil create -volname Tenko -srcfolder staging -size "$((megabytes + 128))m" -ov -format UDZO \
+            "dist/tenko-${TAG:-dev}-macos.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenko-macos
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      # the runner images carry no libfuse2, so the AppImage tools unpack themselves
+      APPIMAGE_EXTRACT_AND_RUN: 1
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake patchelf file desktop-file-utils \
+            libasound2-dev libfontconfig1-dev libfreetype-dev \
+            libx11-dev libxcb1-dev libxcursor-dev libxi-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libdbus-1-dev
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo build --release --package sonora
+      - name: assemble the AppImage
+        run: |
+          set -euo pipefail
+          number="${TAG#v}"
+          mkdir -p AppDir/usr/bin AppDir/usr/share/icons desktop dist
+          cp target/release/tenko AppDir/usr/bin/tenko
+          # only a tagged build says which version it is
+          if [ -n "$number" ]; then
+            jq -n --arg version "$number" --arg commit "$GITHUB_SHA" \
+              '{version: $version, channel: "stable", commit: $commit}' > AppDir/usr/bin/sonora-build.json
+          fi
+          cp -R assets/linux/icons/hicolor AppDir/usr/share/icons/
+          find AppDir/usr/share/icons -name sonora.png -execdir mv {} tenko.png \;
+          cp assets/linux/sonora.desktop desktop/tenko.desktop
+          cp assets/linux/sonora.svg desktop/tenko.svg
+          desktop-file-validate desktop/tenko.desktop
+          base=https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous
+          curl -fsSL -o linuxdeploy "$base/linuxdeploy-$ARCH.AppImage"
+          base=https://github.com/AppImage/appimagetool/releases/download/continuous
+          curl -fsSL -o appimagetool "$base/appimagetool-$ARCH.AppImage"
+          chmod +x linuxdeploy appimagetool
+          ./linuxdeploy --appdir AppDir --executable AppDir/usr/bin/tenko \
+            --desktop-file desktop/tenko.desktop --icon-file desktop/tenko.svg
+          cp AppDir/usr/share/icons/hicolor/256x256/apps/tenko.png AppDir/tenko.png
+          # the Vulkan loader has to be the host's, which is what finds its drivers
+          rm -f AppDir/usr/lib/libvulkan.so.1*
+          scripts/install-licenses.sh AppDir/usr/share/doc/tenko
+          ./appimagetool AppDir "dist/tenko-${TAG:-dev}-$ARCH.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenko-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, macos, linux]
+    if: inputs.tag != '' && inputs.tag != null || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        run: |
+          cd dist
+          sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .
+          cat SHA256SUMS
+          for name in Tenko-Setup.exe Sonora-Setup.exe; do
+            grep -q "^[0-9a-f]\{64\}  $name\$" SHA256SUMS
+          done
       - name: publish
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

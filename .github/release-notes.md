@@ -1,20 +1,23 @@
-The Navidrome edition of Sonora for Windows x64.
+Sonora's Navidrome edition is now called **Tenko**.
 
 ## New
 
-- **Smart shuffle works from anywhere.** Turn it on while playing an album, an artist, search results, a single song or your whole library, not only playlists and favorites.
-- **Smart shuffle never runs out.** When the music you started is about to end, it keeps adding songs that sound like the current one, even with autoplay off. Repeat all loops what you started instead.
-- **Playlists in the sidebar.** A foldable list of your playlists with their covers sits above Pinned and replaces the Playlists button. Its header creates a playlist or opens the full Playlists page.
-
-Smart shuffle needs a Navidrome server with a sonic similarity plugin such as AudioMuse-AI, and stays hidden on servers without one.
+- **Tenko**, with a new name and icon.
+- **Update popup.** It shows what an update brings before you install it.
+- **About page** rewritten.
+- **Lyrics from your server first.** Other services are asked only when it has none.
+- **macOS and Linux builds** are back.
 
 ## Updating
 
-Copies of 0.56.0, installed or portable, update themselves the next time Sonora starts after finding this release. Installed copies of 0.55.1 and 0.55.2 do too. Older portable copies have to be replaced by hand once.
+Copies of 0.56.0 or newer, installed or portable, update themselves. Installed copies of 0.55.1 and 0.55.2 do too. Your settings and sign-in stay. The installed program is now `tenko.exe`, so pin it to the taskbar again if you had it pinned.
 
 ## Downloads
 
-- `Sonora-Setup.exe` installs Sonora.
-- `sonora-v0.57.0-windows-x64.exe` is a portable copy.
+- `Tenko-Setup.exe` installs Tenko on Windows.
+- `tenko-v0.58.0-windows-x64.exe` is a portable Windows copy.
+- `tenko-v0.58.0-macos.dmg` is for macOS, both Apple silicon and Intel.
+- `tenko-v0.58.0-x86_64.AppImage` and `tenko-v0.58.0-aarch64.AppImage` are for Linux.
+- `Sonora-Setup.exe` is the same installer as `Tenko-Setup.exe`, kept so older copies can update.
 
-The files are not signed, so Windows SmartScreen may warn.
+The files are not signed, so Windows SmartScreen and macOS Gatekeeper may warn.

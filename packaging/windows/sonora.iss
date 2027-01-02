@@ -1,6 +1,6 @@
-#define AppName "Sonora"
-#define AppPublisher "Sonora"
-#define AppExeName "sonora.exe"
+#define AppName "Tenko"
+#define AppPublisher "foxgirls.org"
+#define AppExeName "tenko.exe"
 #define AppVersion GetEnv("SONORA_VERSION")
 #define SourceExe GetEnv("SONORA_EXE")
 #define OutputDir GetEnv("SONORA_DIST")
@@ -47,17 +47,23 @@ Source: "{#BuildMetadata}"; DestDir: "{app}"; DestName: "sonora-build.json"; Fla
 Source: "{#LicenseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
+Type: files; Name: "{autoprograms}\Sonora.lnk"
+Type: files; Name: "{autodesktop}\Sonora.lnk"
+Type: files; Name: "{app}\sonora.exe"
 Type: files; Name: "{app}\sonora-build.json"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: not SilentUpgrade
+; the old shortcut points at sonora.exe, so whoever had one gets the new one
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Check: HadOldShortcut
 
 ; Lists Sonora in "Open With" and in Settings > Apps > Default apps for the file types
 ; it plays, without automatically becoming the default handler for any of them.
 ; MultiSelectModel=Player is the key Explorer honors to invoke the app once
 ; with every selected file passed as its own argument, instead of once per file.
 [Registry]
+Root: HKA; Subkey: "Software\Classes\Applications\sonora.exe"; ValueType: none; Flags: deletekey
 Root: HKA; Subkey: "Software\Sonora"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Sonora\Capabilities"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Sonora\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletevalue
@@ -247,7 +253,7 @@ Root: HKA; Subkey: "Software\Classes\Sonora.m3u8\shell\open\command"; ValueType:
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m3u8"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Sonora\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m3u8"; ValueData: "Sonora.m3u8"; Flags: uninsdeletevalue
 ; sonora, which no other app claims, so Sonora owns the scheme outright
-Root: HKA; Subkey: "Software\Classes\sonora"; ValueType: string; ValueName: ""; ValueData: "URL:Sonora Link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\sonora"; ValueType: string; ValueName: ""; ValueData: "URL:Tenko Link"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\sonora"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\sonora\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
 Root: HKA; Subkey: "Software\Classes\sonora\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
@@ -260,6 +266,20 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait
 Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [Code]
+var
+  OldShortcut: Boolean;
+
+// looked up before [InstallDelete] takes it away
+procedure InitializeWizard;
+begin
+  OldShortcut := FileExists(ExpandConstant('{autodesktop}\Sonora.lnk'));
+end;
+
+function HadOldShortcut: Boolean;
+begin
+  Result := OldShortcut;
+end;
+
 function RelaunchRequested: Boolean;
 begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
