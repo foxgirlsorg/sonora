@@ -13,10 +13,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Add, remove and move songs in the queue of another Navidrome device.
 - See the host's queue in a Navidrome session and choose whether guests can change it.
 - Manage a Navidrome session that another of your devices is in.
-- Share queues of up to 500 songs between Navidrome devices.
+- Share queues of up to 10,000 songs between Navidrome devices.
+- Your Navidrome devices all show and control the one that plays, with its whole queue.
+- Turn on smart shuffle on your other Navidrome devices.
 - Jump to earlier songs in another Navidrome device's queue.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
-- Smart shuffle works from anywhere and keeps playing songs that sound alike.
+- Smart shuffle works from anywhere.
+- Autoplay picks songs that sound alike and never runs out, where the Navidrome server can compare them.
 - The sidebar lists your playlists with their covers above the pins.
 - Go to a song's radio, a page of songs that sound like it.
 - Portable copies on Windows update themselves.

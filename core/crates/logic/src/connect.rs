@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use music::connect::{Collection, QueuedTrack, Shuffle, Snapshot, Start};
 use music::features::Radio;
 use music::{Contributor, Features, ItemId, MusicApi, Track, TrackId};
@@ -18,6 +18,9 @@ use crate::queue::{Order, QueueKind, QueuePosition};
 pub const HOLD: Duration = Duration::from_secs(5);
 /// How close a reported position has to come to the one asked for to count as it.
 pub const SEEK_MATCH: Duration = Duration::from_secs(2);
+
+/// How many songs are read one by one before their whole collection is asked for instead.
+const SINGLE_READS: usize = 20;
 
 /// What a start loads: the collection to play, where in it, its origin, the queue window to
 /// apply, and whether that window still misses songs.
@@ -124,6 +127,7 @@ impl Shift {
             },
             volume: reported.volume,
             shuffle: reported.shuffle,
+            smart: reported.smart,
             repeat: reported.repeat,
             ..(*self.state).clone()
         })
@@ -148,13 +152,30 @@ pub fn recent_queue(queue: &Order<Origin>, limit: usize) -> Vec<QueuedTrack> {
 }
 
 /// The collection a track was queued from, as the device network names it. `None` for one it has
-/// no name for, such as an artist or a radio.
+/// no name for, such as an artist.
 pub fn collection_of(origin: &Origin) -> Option<Collection> {
     match origin.whence {
         Whence::Album => Some(Collection::Album(origin.id.to_string())),
         Whence::Playlist => Some(Collection::Playlist(origin.id.to_string())),
         Whence::Saved => Some(Collection::Saved),
+        Whence::Radio => Some(Collection::Radio(origin.id.to_string())),
+        Whence::CollectionRadio(seed) => {
+            Some(Collection::CollectionRadio(seed, origin.id.to_string()))
+        }
         _ => None,
+    }
+}
+
+/// The collection `named` on the device network, as this app names where a track was queued from.
+pub fn origin_of(named: &Collection) -> Origin {
+    match named {
+        Collection::Album(id) => Origin::album(ItemId::provider(id.as_str())),
+        Collection::Playlist(id) => Origin::playlist(ItemId::provider(id.as_str())),
+        Collection::Saved => Origin::saved(),
+        Collection::Radio(id) => Origin::radio(&TrackId::Provider(id.clone())),
+        Collection::CollectionRadio(seed, id) => {
+            Origin::collection_radio(*seed, ItemId::provider(id.as_str()))
+        }
     }
 }
 
@@ -200,6 +221,9 @@ pub async fn load(
     start: Start,
     mut known: HashMap<String, Track>,
 ) -> Result<Loaded> {
+    if start.state.whole {
+        return load_whole(&*client, start, known).await;
+    }
     let Start {
         state: start,
         preserve_queue,
@@ -323,6 +347,52 @@ pub async fn load(
     Ok((tracks, index, origin, window, gaps))
 }
 
+/// Reads in a start that carries the whole queue. Starting playback reads only the current song, so
+/// it plays at once. The rest comes from the collection in one request when many songs are missing.
+async fn load_whole(
+    client: &dyn MusicApi,
+    start: Start,
+    mut known: HashMap<String, Track>,
+) -> Result<Loaded> {
+    let state = start.state;
+    let current = state.track.clone().context("the queue names no song")?;
+    let ids: Vec<String> = match start.restart {
+        true => vec![current.id.clone()],
+        false => state.tracks().map(|row| row.id.clone()).collect(),
+    };
+    let missing = ids.iter().filter(|id| !known.contains_key(*id)).count();
+    if missing > SINGLE_READS {
+        let read = match &state.context {
+            Some(Collection::Album(id)) => client.album_tracks(id).await,
+            Some(Collection::Playlist(id)) => client.playlist_tracks(id).await,
+            Some(Collection::Saved) => client.saved_tracks().await,
+            _ => Ok(Vec::new()),
+        };
+        match read {
+            Ok(tracks) => known.extend(
+                tracks
+                    .into_iter()
+                    .filter_map(|track| Some((track.provider_id()?.to_owned(), track))),
+            ),
+            Err(error) => log::warn!("connect: cannot read the queue's collection: {error:#}"),
+        }
+    }
+    resolve_queue(client, &mut known, ids).await;
+    let playing = known
+        .get(&current.id)
+        .cloned()
+        .context("cannot load the transferred current track")?;
+    let gaps = start.restart && state.tracks().any(|row| !known.contains_key(&row.id));
+    let read = |rows: &[QueuedTrack]| -> Vec<(Track, QueuedTrack)> {
+        rows.iter()
+            .filter_map(|row| Some((known.get(&row.id)?.clone(), row.clone())))
+            .collect()
+    };
+    let window = (read(&state.previous), Some(current), read(&state.upcoming));
+    let origin = state.context.as_ref().map(origin_of);
+    Ok((vec![playing], 0, origin, Some(window), gaps))
+}
+
 /// Fetches each missing song once, concurrently, then reconstructs the requested order.
 /// Repeated occurrences share metadata; an unavailable song remains an explicit gap.
 pub async fn resolve_queue(
@@ -365,6 +435,14 @@ pub fn chosen(queue: &Order<Origin>) -> Chosen {
         upcoming,
         queue.shuffle_mode(),
     )
+}
+
+/// The occurrences of `held` in the order they play, whichever of them plays now.
+pub fn lineup((past, current, upcoming, _): &Chosen) -> impl Iterator<Item = &str> {
+    past.iter()
+        .chain(current)
+        .chain(upcoming.iter().map(|(uid, _)| uid))
+        .map(String::as_str)
 }
 
 /// Shows `state` as playing or paused from where it is now.
@@ -424,6 +502,7 @@ pub fn started(state: &Snapshot, asked: &Snapshot) -> Option<Snapshot> {
             previous,
             volume: state.volume,
             shuffle: asked.shuffle.or(state.shuffle),
+            smart: state.smart,
             repeat: state.repeat,
             ..asked.clone()
         },

@@ -769,33 +769,43 @@ impl Playback {
         else {
             return false;
         };
-        let shuffled = self.queue.read(cx).shuffle();
-        let mut upcoming: Vec<_> = tracks
-            .iter()
-            .enumerate()
+        // a start that shuffles turns it on here, and the other device may shuffle already
+        let shuffle = match self.shown_shuffle_mode(cx) {
+            Shuffle::Off => self.queue.read(cx).shuffle().into(),
+            shown => shown,
+        };
+        let shuffled = shuffle.shuffles();
+        let row = |(at, track): (usize, &Track)| {
+            Some(connect::QueuedTrack {
+                place: u32::try_from(at).ok(),
+                ..connect::QueuedTrack::new(track.provider_id()?.to_owned(), false)
+            })
+        };
+        let listed = || tracks.iter().enumerate();
+        let previous = match shuffled {
+            true => Vec::new(),
+            false => listed().take(index).filter_map(row).collect(),
+        };
+        let mut upcoming: Vec<_> = listed()
             .filter(|(at, _)| *at > index || shuffled && *at != index)
-            .filter_map(|(_, track)| track.provider_id())
-            .map(|id| connect::QueuedTrack::new(id.to_owned(), false))
+            .filter_map(row)
             .collect();
         // a device that plays these as given would otherwise play them in order while this app
         // shuffles
         if shuffled {
             fastrand::shuffle(&mut upcoming);
         }
-        let context = origin.and_then(|origin| match origin.whence {
-            Whence::Radio => Some(connect::Collection::Radio(origin.id.to_string())),
-            Whence::CollectionRadio(seed) => Some(connect::Collection::CollectionRadio(
-                seed,
-                origin.id.to_string(),
-            )),
-            _ => collection_of(origin),
-        });
         self.start_elsewhere(
             connect::Snapshot {
-                context,
-                track: Some(connect::QueuedTrack::new(id, false)),
+                context: origin.and_then(collection_of),
+                track: Some(connect::QueuedTrack {
+                    place: u32::try_from(index).ok(),
+                    ..connect::QueuedTrack::new(id, false)
+                }),
+                previous,
                 upcoming,
                 playing: true,
+                shuffle: Some(shuffle),
                 ..Default::default()
             },
             tracks,
@@ -2112,15 +2122,25 @@ impl Playback {
     }
 
     /// Moves the shuffle button on, from off to shuffle, smart shuffle and off again. Smart
-    /// shuffle is left out for a queue that cannot take it and for another device.
+    /// shuffle is left out for a queue or another device that cannot take it.
     pub fn cycle_shuffle(&mut self, cx: &mut Context<Self>) {
         match self.shown_shuffle_mode(cx) {
             Shuffle::Off => self.set_shuffle(true, cx),
-            Shuffle::On if self.steered(cx).is_none() && self.queue.read(cx).mixes_smartly(cx) => {
-                self.queue
-                    .update(cx, |queue, cx| queue.set_shuffle_mode(Shuffle::Smart, cx));
+            Shuffle::On if self.takes_smart_shuffle(cx) => {
+                if !self.steer(|_| Command::Shuffle(Shuffle::Smart), cx) {
+                    self.queue
+                        .update(cx, |queue, cx| queue.set_shuffle_mode(Shuffle::Smart, cx));
+                }
             }
             Shuffle::On | Shuffle::Smart => self.set_shuffle(false, cx),
+        }
+    }
+
+    /// Whether what plays, here or on the steered device, can shuffle smartly.
+    fn takes_smart_shuffle(&self, cx: &App) -> bool {
+        match self.steered(cx) {
+            Some(remote) => remote.state.smart,
+            None => self.queue.read(cx).mixes_smartly(cx),
         }
     }
 

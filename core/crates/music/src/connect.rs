@@ -112,6 +112,8 @@ pub struct QueuedTrack {
     pub added_by: Option<String>,
     /// Whether the provider mixed this track in as a recommendation, as smart shuffle does.
     pub recommended: bool,
+    /// The track's place in the collection before shuffling. `None` for one the collection lacks.
+    pub place: Option<u32>,
 }
 
 impl QueuedTrack {
@@ -123,6 +125,7 @@ impl QueuedTrack {
             uid: String::new(),
             added_by: None,
             recommended: false,
+            place: None,
         }
     }
 }
@@ -147,14 +150,21 @@ pub struct Snapshot {
     /// Where `track` sits in `context`, counted from 0, when that is known.
     pub index: Option<usize>,
     pub playing: bool,
+    /// Whether it is meant to play but still waits for the song to load.
+    pub waiting: bool,
     pub position: Duration,
     pub duration: Duration,
     /// From 0 to 1.
     pub volume: f32,
     pub shuffle: Option<Shuffle>,
+    /// Whether the device can be told to shuffle smartly.
+    pub smart: bool,
     pub repeat: Option<Repeat>,
     /// The wall-clock time at which `position` was measured, absent for play commands.
     pub stamp: Option<SystemTime>,
+    /// Whether the rows are the whole queue with their places, so a start takes them as they are.
+    /// Otherwise they are a window of it.
+    pub whole: bool,
 }
 
 impl Snapshot {
@@ -178,7 +188,7 @@ impl Snapshot {
             () if self.track != before.track => "track",
             () if self.previous != before.previous || self.upcoming != before.upcoming => "queue",
             () if self.context != before.context || self.index != before.index => "context",
-            () if self.playing != before.playing => "play state",
+            () if self.playing != before.playing || self.waiting != before.waiting => "play state",
             () if self.duration != before.duration => "duration",
             () if self.shuffle != before.shuffle => "shuffle",
             () if self.repeat != before.repeat => "repeat",
@@ -280,7 +290,10 @@ pub enum QueueEdit {
     },
     Remove(QueuedTrack),
     /// Moves a row to the place `to` among the upcoming songs, counted without the row.
-    Move { row: QueuedTrack, to: usize },
+    Move {
+        row: QueuedTrack,
+        to: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -462,7 +475,6 @@ pub struct Connect {
     jams: bool,
     queue_jump: bool,
     jumps_anywhere: bool,
-    plain_shuffle: bool,
     limits: QueueLimits,
     requests: UnboundedSender<Request>,
     events: Mutex<Option<UnboundedReceiver<Event>>>,
@@ -479,7 +491,6 @@ impl Connect {
                 jams: true,
                 queue_jump: false,
                 jumps_anywhere: false,
-                plain_shuffle: false,
                 limits: QueueLimits::default(),
                 requests,
                 events: Mutex::new(Some(events)),
@@ -531,17 +542,6 @@ impl Connect {
         self.jumps_anywhere
     }
 
-    /// Marks a network that only knows shuffle on or off, so turning it on leaves a smart
-    /// shuffle as it is.
-    pub fn with_plain_shuffle(mut self) -> Self {
-        self.plain_shuffle = true;
-        self
-    }
-
-    pub fn plain_shuffle(&self) -> bool {
-        self.plain_shuffle
-    }
-
     pub fn with_queue_limits(mut self, limits: QueueLimits) -> Self {
         self.limits = limits;
         self
@@ -568,6 +568,6 @@ mod tests {
                 shown: 25,
             }
         );
-        assert!(!link.jumps_anywhere() && !link.plain_shuffle());
+        assert!(!link.jumps_anywhere());
     }
 }

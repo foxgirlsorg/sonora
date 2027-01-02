@@ -5,13 +5,13 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{App, Context, Entity, Task};
 use logic::connect::{
     HOLD, Held, RemoteWindow, Shift, Shifting, chosen, collection_of, current_id, hold_playing,
-    jumped, lined_up, load, person, read_track, recent_queue, seeked, skipped_back,
-    skipped_forward, started,
+    jumped, lined_up, lineup, load, origin_of, person, read_track, recent_queue, seeked,
+    skipped_back, skipped_forward, started,
 };
+use logic::station::Station;
 use music::connect::{
     Collection, Command, Connect, Device, Elsewhere, Event, Invite, Jam, Mode, Naming, QueueEdit,
-    QueueLimits, QueuedTrack, Request, Rights, Roster, Shuffle, Snapshot, Start,
-    UPCOMING_QUEUE_LIMIT,
+    QueueLimits, QueuedTrack, Request, Rights, Roster, Snapshot, Start, UPCOMING_QUEUE_LIMIT,
 };
 use music::{Contributor, ItemId, Track, TrackId};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -1445,13 +1445,14 @@ impl Devices {
         };
         let state = &remote.state;
         let shown = self.limits().shown;
-        // The playing song comes first, so it is read in the same concurrent batch.
+        // The playing song comes first, so it is read in the same concurrent batch, and the
+        // history reaches back as far as the queue reaches ahead.
         let window = || {
             state
                 .track
                 .iter()
                 .chain(state.upcoming.iter().take(shown))
-                .chain(&state.previous)
+                .chain(state.previous.iter().rev().take(shown))
         };
         let mut seen = HashSet::new();
         let missing = window()
@@ -1551,11 +1552,9 @@ impl Devices {
             }
             Command::Seek(at) => self.seek(at, cx),
             Command::Volume(level) => self.here(cx, |playback, cx| playback.set_volume(level, cx)),
-            Command::Shuffle(mode) => {
-                let plain = self.plain_shuffle();
-                self.queue
-                    .update(cx, |queue, cx| shuffle_as(queue, mode, plain, cx))
-            }
+            Command::Shuffle(mode) => self
+                .queue
+                .update(cx, |queue, cx| queue.set_shuffle_mode(mode, cx)),
             Command::Repeat(mode) => self.here(cx, |playback, cx| playback.set_repeat(mode, cx)),
             Command::Enqueue { id, added_by } => self.enqueue(id, added_by, cx),
             Command::Start(start) => self.start(start, cx),
@@ -1770,6 +1769,7 @@ impl Devices {
     /// songs the report showed. Songs already in the queue are not read from the provider again.
     pub(crate) fn start(&mut self, start: Start, cx: &mut Context<Self>) {
         let reach = match start.restart {
+            _ if start.state.whole => Reach::Whole,
             true => Reach::Handed,
             false => {
                 let limits = self.limits();
@@ -1837,8 +1837,9 @@ impl Devices {
                         if let Some(window) = window {
                             this.apply_window(window, reach, cx);
                         }
-                        if gaps {
-                            this.fill(state.clone(), cx);
+                        match gaps {
+                            true => this.fill(state.clone(), cx),
+                            false => this.tune(&state, cx),
                         }
                     }
                     Err(error) => {
@@ -1862,7 +1863,7 @@ impl Devices {
         let features = self.session.read(cx).features_of(Shelf::Streaming).clone();
         let held = chosen(self.queue.read(cx));
         let start = Start {
-            state,
+            state: state.clone(),
             preserve_queue: true,
             restart: false,
         };
@@ -1872,13 +1873,26 @@ impl Devices {
             move |this, loaded, cx| {
                 this.filling = None;
                 cx.notify();
-                if chosen(this.queue.read(cx)) != held {
+                let now = chosen(this.queue.read(cx));
+                // a whole queue finds its place again when playback only moved on within it
+                let same = match state.whole {
+                    true => now.3 == held.3 && lineup(&now).eq(lineup(&held)),
+                    false => now == held,
+                };
+                if !same {
                     return log::debug!(
                         "connect: the queue changed while its missing songs loaded"
                     );
                 }
+                let reach = match state.whole {
+                    true => Reach::Whole,
+                    false => Reach::Handed,
+                };
                 match loaded {
-                    Ok((.., Some(window), _)) => this.apply_window(window, Reach::Handed, cx),
+                    Ok((.., Some(window), _)) => {
+                        this.apply_window(window, reach, cx);
+                        this.tune(&state, cx);
+                    }
                     Ok(_) => {}
                     Err(error) => {
                         log::warn!("connect: cannot read the handed-over queue: {error:#}")
@@ -1887,6 +1901,19 @@ impl Devices {
             },
             cx,
         ));
+    }
+
+    /// Keeps a radio that was handed over whole going, which ends with its last song otherwise.
+    fn tune(&self, state: &Snapshot, cx: &mut Context<Self>) {
+        let radio = state
+            .context
+            .as_ref()
+            .filter(|context| state.whole && matches!(context, Collection::Radio(_)));
+        if let Some(radio) = radio {
+            let origin = origin_of(radio);
+            let station = Station::opening(origin.clone(), origin);
+            self.queue.update(cx, |queue, cx| queue.follow(station, cx));
+        }
     }
 
     /// Whether songs a handover named are still being read into the queue.
@@ -1967,11 +1994,6 @@ impl Devices {
             .unwrap_or_default()
     }
 
-    /// Whether the device network only knows shuffle on or off.
-    fn plain_shuffle(&self) -> bool {
-        self.link.as_ref().is_some_and(|link| link.plain_shuffle())
-    }
-
     /// The local queue and playback as a snapshot, regardless of who has playback.
     fn snapshot(&self, cx: &App) -> Option<Snapshot> {
         let playback = self.playback.read(cx);
@@ -1986,12 +2008,15 @@ impl Devices {
             index: context.is_some().then(|| queue.place()).flatten(),
             context,
             playing: playback.wants_playing(),
+            waiting: playback.wants_playing() && playback.is_loading(),
             position: playback.live_position(),
             duration: track.duration,
             volume: playback.volume(),
             shuffle: Some(queue.shuffle_mode()),
+            smart: queue.mixes_smartly(cx),
             repeat: Some(playback.repeat(cx)),
             stamp: Some(SystemTime::now()),
+            whole: false,
         })
     }
 
@@ -2038,14 +2063,5 @@ impl Devices {
                 Command::Pause,
             ));
         }
-    }
-}
-
-/// Shuffles `queue` as a remote end asked. A `plain` one only says on or off, so on keeps a smart
-/// shuffle that already runs.
-fn shuffle_as(queue: &mut Queue, mode: Shuffle, plain: bool, cx: &mut Context<Queue>) {
-    match plain {
-        true => queue.set_shuffle(mode.shuffles(), cx),
-        false => queue.set_shuffle_mode(mode, cx),
     }
 }

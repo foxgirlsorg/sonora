@@ -15,7 +15,7 @@ use music::{ArtistRef, ItemId, ReleaseDate, Track, TrackId, TrackMeta};
 use serde::{Deserialize, Serialize};
 
 use crate::origin::Provenance;
-use crate::smart::Supply;
+use crate::smart::{self, Spot};
 use crate::station::Station;
 
 mod onward;
@@ -25,12 +25,13 @@ pub use onward::{Onward, opener};
 pub use refill::{Fetched, Landing, Request, Want};
 pub use sections::{QueuePosition, QueueSections, QueueSlot};
 
-const PAST_LIMIT: usize = 500;
+/// As long as the longest queue devices share, so handing one over keeps all of it.
+const PAST_LIMIT: usize = 10_000;
 const KEPT_PAST: usize = 20;
 const KEPT_UPCOMING: usize = 200;
-/// How many of the collection's songs play between two of smart shuffle's recommendations.
+/// How many of the listener's own songs play between two of smart shuffle's recommendations.
 const SMART_SPACING: usize = 3;
-/// How far ahead smart shuffle's recommendations reach before no more are wanted, in songs.
+/// How far ahead of the current song smart shuffle's recommendations reach.
 const SMART_REACH: usize = 4 * SMART_SPACING;
 
 /// A queue as it is saved for the next launch. `O` is how the app names the collection a track
@@ -173,6 +174,8 @@ pub enum Reach {
     /// Another device's own queue taking over, which carries only the start of what it plays.
     /// What the collection loaded for it holds beyond that window stays after it.
     Handed,
+    /// The whole queue of another device, which replaces this one as it is.
+    Whole,
 }
 
 /// Why a song is in play order, independent of where it currently sits.
@@ -226,6 +229,11 @@ impl<O> Entry<O> {
 
     fn id(&self) -> Option<&TrackId> {
         self.track.id.as_ref()
+    }
+
+    /// Whether it was added to the listener's own songs, by smart shuffle or by autoplay.
+    fn mixed_in(&self) -> bool {
+        self.recommended || self.kind == QueueKind::Suggested
     }
 
     /// Whether it is a file on this disk, which means nothing to anyone else.
@@ -543,8 +551,6 @@ pub struct Order<O> {
     pub sections: QueueSections,
     shuffle: Shuffle,
     revision: u64,
-    /// Counts the times the order was laid out afresh from a collection.
-    round: u64,
     /// Counts the times the suggestions were replaced or dropped.
     suggested: u64,
     /// The station the queue is kept going from, while the provider has more of it.
@@ -554,9 +560,7 @@ pub struct Order<O> {
     /// The song the similar songs were last asked for by, so one song asks once.
     seeded: Option<TrackId>,
     asked: Option<refill::Asked>,
-    /// How far smart shuffle's recommendations have been drawn, and for which round.
-    supply: Option<(u64, Supply)>,
-    /// The revision at which a draw failed, so only a change of the queue tries again.
+    /// The revision at which no recommendation was found, so only a change of the queue asks again.
     dry: Option<u64>,
     /// Whether the queue ran out and goes on as soon as more songs arrive.
     waiting: bool,
@@ -573,14 +577,12 @@ impl<O: Provenance> Order<O> {
             sections: QueueSections::new(0, false, []),
             shuffle: shuffle.into(),
             revision: 0,
-            round: 0,
             suggested: 0,
             station: None,
             repeat: Repeat::Off,
             autoplay: false,
             seeded: None,
             asked: None,
-            supply: None,
             dry: None,
             waiting: false,
         }
@@ -623,10 +625,6 @@ impl<O: Provenance> Order<O> {
             return;
         }
         let reorders = self.shuffle() != mode.shuffles();
-        if Shuffle::Smart == self.shuffle || Shuffle::Smart == mode {
-            // smart shuffle picks what follows the queue by sound, and autoplay by the radio
-            self.drop_similar();
-        }
         self.shuffle = mode;
         if mode != Shuffle::Smart {
             self.forget_recommendations();
@@ -845,18 +843,35 @@ impl<O: Provenance> Order<O> {
     }
 
     pub fn connect_current(&self) -> Option<QueuedTrack> {
-        connect_entry(self.current.as_ref()?)
+        let entry = self.current.as_ref()?;
+        let place = self.source.iter().position(|from| from.uid == entry.uid);
+        connect_entry(entry, place.and_then(|at| at.try_into().ok()))
     }
 
     /// Recent provider tracks with identities that survive a move from current to past.
     pub fn connect_previous(&self) -> impl DoubleEndedIterator<Item = QueuedTrack> + '_ {
-        self.past.iter().filter_map(connect_entry)
+        let places = self.places();
+        self.past
+            .iter()
+            .filter_map(move |entry| connect_entry(entry, places.get(entry.uid.as_str()).copied()))
+    }
+
+    /// Where each occurrence of the collection sits in its own order.
+    fn places(&self) -> HashMap<&str, u32> {
+        self.source
+            .iter()
+            .map(|entry| entry.uid.as_str())
+            .zip(0..)
+            .collect()
     }
 
     /// The upcoming play order reported to other clients, the suggestions with it, so another
     /// device shows what plays on here once the collection runs out. Local files stay out.
     pub fn connect_upcoming(&self) -> impl Iterator<Item = QueuedTrack> + '_ {
-        self.upcoming.iter().filter_map(connect_entry)
+        let places = self.places();
+        self.upcoming
+            .iter()
+            .filter_map(move |entry| connect_entry(entry, places.get(entry.uid.as_str()).copied()))
     }
 
     /// Every track the queue holds, for reading a remote queue without asking the provider
@@ -1117,7 +1132,6 @@ impl<O: Provenance> Order<O> {
         self.current = past.pop();
         let listening =
             crate::live::ListenMode::of(self.current.as_ref().map(|entry| entry.track.as_ref()));
-        self.round += 1;
         self.call_off_draw();
         if self.shuffle() && listening.reorders() {
             self.reorder();
@@ -1140,7 +1154,6 @@ impl<O: Provenance> Order<O> {
         let mut past = source;
         self.upcoming = past.split_off(split).into();
         self.suggested += 1;
-        self.round += 1;
         self.call_off_draw();
         if self.shuffle() {
             self.reorder();
@@ -1162,6 +1175,9 @@ impl<O: Provenance> Order<O> {
         upcoming: Vec<(Track, QueuedTrack)>,
         reach: Reach,
     ) {
+        if reach == Reach::Whole {
+            return self.adopt(past, current, upcoming);
+        }
         let origin = self.origin().or_else(|| self.context_origin()).cloned();
         let old_past = std::mem::take(&mut self.past);
         let old_upcoming: Vec<_> = self.upcoming.drain(..).collect();
@@ -1203,6 +1219,7 @@ impl<O: Provenance> Order<O> {
                 }
                 (earlier, Vec::new(), known, Vec::new(), beyond)
             }
+            Reach::Whole => return,
         };
         // the occurrence a track of the window stands for here, when the queue has one
         let mut matched = |track: &Track| {
@@ -1261,6 +1278,89 @@ impl<O: Provenance> Order<O> {
             .collect();
         self.source.retain(|entry| !apart.contains(&entry.uid));
         self.suggested += 1;
+        self.changed();
+    }
+
+    /// Makes another device's whole queue this one around the song that plays, with its identities,
+    /// what put each song there and the collection's order from before shuffling. When playback
+    /// has moved on within that queue, it stays where it got to.
+    fn adopt(
+        &mut self,
+        past: Vec<(Track, QueuedTrack)>,
+        current: Option<QueuedTrack>,
+        upcoming: Vec<(Track, QueuedTrack)>,
+    ) {
+        let origin = self.origin().or_else(|| self.context_origin()).cloned();
+        let Some(listed) = current else {
+            return;
+        };
+        let Some(playing) = self.current.take() else {
+            return;
+        };
+        let held: HashMap<String, Arc<Track>> = self
+            .past
+            .drain(..)
+            .chain(self.upcoming.drain(..))
+            .map(|entry| (entry.uid, entry.track))
+            .collect();
+        let handed = past.len();
+        let rows: Vec<_> = past
+            .into_iter()
+            .map(|(track, listed)| (Some(track), listed))
+            .chain([(None, listed)])
+            .chain(
+                upcoming
+                    .into_iter()
+                    .map(|(track, listed)| (Some(track), listed)),
+            )
+            .collect();
+        let now = rows
+            .iter()
+            .position(|(_, listed)| listed.uid == playing.uid)
+            .unwrap_or(handed);
+
+        let mut line = Vec::with_capacity(rows.len());
+        let mut source = Vec::new();
+        let mut split = 0;
+        for (at, (track, listed)) in rows.into_iter().enumerate() {
+            let track = match (at == now, track) {
+                (true, _) => {
+                    split = line.len();
+                    playing.track.clone()
+                }
+                (false, Some(track)) => Arc::new(track),
+                (false, None) => match held.get(&listed.uid) {
+                    Some(track) => track.clone(),
+                    None => continue,
+                },
+            };
+            let kind = QueueKind::of(&listed);
+            let entry = Entry {
+                origin: match kind {
+                    QueueKind::Context => origin.clone(),
+                    QueueKind::Queued => None,
+                    QueueKind::Suggested => Some(O::radio_of(&track)),
+                },
+                uid: match listed.uid.is_empty() {
+                    true => queue_uid(),
+                    false => listed.uid,
+                },
+                track,
+                kind,
+                recommended: listed.recommended,
+            };
+            if let Some(place) = listed.place {
+                source.push((place, entry.clone()));
+            }
+            line.push(entry);
+        }
+        source.sort_by_key(|(place, _)| *place);
+        self.source = source.into_iter().map(|(_, entry)| entry).collect();
+        self.upcoming = line.split_off(split + 1).into();
+        self.current = line.pop();
+        self.past = line;
+        self.suggested += 1;
+        self.call_off_draw();
         self.changed();
     }
 
@@ -1392,77 +1492,67 @@ impl<O: Provenance> Order<O> {
             .map_or(0, |at| at + 1)
     }
 
-    /// Counts the times the order was laid out afresh from a collection, by a start, a reset or
-    /// a new loop. None of them keeps a recommendation, so each needs new ones.
-    fn round(&self) -> u64 {
-        self.round
-    }
-
-    /// Whether smart shuffle needs more recommendations: the ones ahead reach fewer than
-    /// [`SMART_REACH`] songs, and enough of the collection follows them to take another.
-    fn wants_recommendations(&self) -> bool {
-        self.shuffle == Shuffle::Smart
-            && self.mixed_end() < SMART_REACH
-            && self.unmixed() >= SMART_SPACING
-    }
-
-    /// Mixes `tracks` into what is ahead as smart shuffle's recommendations, one after every
-    /// [`SMART_SPACING`] of the collection's songs, carrying on after the ones mixed in before.
-    /// Only smart shuffle takes them, and what does not fit before the suggestions is dropped.
-    fn recommend(&mut self, tracks: Vec<Track>, origin: O) {
-        if self.shuffle != Shuffle::Smart {
-            return;
+    /// Where smart shuffle still has to add a song: after every [`SMART_SPACING`] of the listener's
+    /// own, the current one among them, as far ahead as [`SMART_REACH`]. Songs queued by hand stay
+    /// together, and one that cannot play is skipped, so it spaces nothing.
+    fn spots(&self) -> Vec<Spot> {
+        let mut spots = Vec::new();
+        if self.shuffle != Shuffle::Smart || self.current.is_none() {
+            return spots;
         }
-        let mut tracks = tracks.into_iter().peekable();
-        let mut at = self.mixed_end();
-        let mut end = self.context_end();
-        let mut counted = 0;
-        let mut mixed = false;
-        let known: HashSet<&str> = self.source.iter().map(|entry| entry.uid.as_str()).collect();
-        while at < end && tracks.peek().is_some() {
-            let song = spaces(&known, &self.upcoming[at]);
-            at += 1;
-            if !song {
-                continue;
-            }
-            counted += 1;
-            if counted < SMART_SPACING {
-                continue;
-            }
-            counted = 0;
-            let Some(track) = tracks.next() else {
+        let waiting = self.manual_end();
+        let mut line = self.current.iter().chain(&self.upcoming).peekable();
+        let mut own = 0;
+        for at in 0..=SMART_REACH {
+            let Some(entry) = line.next() else {
                 break;
+            };
+            if entry.mixed_in() {
+                own = 0;
+                continue;
+            }
+            own += usize::from(entry.track.playable);
+            if own < SMART_SPACING || at < waiting || line.peek().is_some_and(|e| e.mixed_in()) {
+                continue;
+            }
+            if let Some(id) = entry.id().and_then(TrackId::provider) {
+                own = 0;
+                spots.push(Spot {
+                    uid: entry.uid.clone(),
+                    id: id.to_owned(),
+                });
+            }
+        }
+        spots
+    }
+
+    /// Adds one of the songs `found` for each occurrence right behind it, and says whether any was
+    /// new. Only smart shuffle takes them, and a song that has played by now gets none.
+    fn recommend(&mut self, found: Vec<(String, Vec<Track>)>, origin: O) -> bool {
+        if self.shuffle != Shuffle::Smart {
+            return false;
+        }
+        let mut mixed = false;
+        for (uid, tracks) in found {
+            let mut line = self.current.iter().chain(&self.upcoming);
+            let Some(at) = line.position(|entry| entry.uid == uid) else {
+                continue;
+            };
+            if self.upcoming.get(at).is_some_and(Entry::mixed_in) {
+                continue;
+            }
+            let Some(track) = smart::pick(&tracks, self.tracks()) else {
+                continue;
             };
             let mut entry = Entry::new(track, Some(origin.clone()), QueueKind::Context);
             entry.recommended = true;
             self.upcoming.insert(at, entry);
-            at += 1;
-            end += 1;
             mixed = true;
         }
         if mixed {
             self.changed();
         }
-    }
-
-    /// How many of the collection's songs are ahead after the last recommendation smart shuffle
-    /// mixed in, which is how far its recommendations still have to reach. Songs added by hand
-    /// are not the collection's and unavailable ones are skipped, so neither counts.
-    fn unmixed(&self) -> usize {
-        let known: HashSet<&str> = self.source.iter().map(|entry| entry.uid.as_str()).collect();
-        self.upcoming
-            .range(self.mixed_end()..self.context_end())
-            .filter(|entry| spaces(&known, entry))
-            .count()
-    }
-
-    /// The gap right after the last recommendation ahead, or the start when there is none, which
-    /// says how far ahead smart shuffle's recommendations reach.
-    fn mixed_end(&self) -> usize {
-        self.upcoming
-            .iter()
-            .rposition(|entry| entry.recommended)
-            .map_or(0, |at| at + 1)
+        mixed
     }
 
     /// Inserts `entries` at `at`, keeping their order.
@@ -1801,7 +1891,7 @@ fn queue_uid() -> String {
 
 /// Excludes local files and stations from the provider's queue report while retaining
 /// occurrence identities.
-fn connect_entry<O>(entry: &Entry<O>) -> Option<QueuedTrack> {
+fn connect_entry<O>(entry: &Entry<O>, place: Option<u32>) -> Option<QueuedTrack> {
     let id = entry.id()?.provider()?;
     Some(QueuedTrack {
         id: id.to_owned(),
@@ -1815,13 +1905,8 @@ fn connect_entry<O>(entry: &Entry<O>) -> Option<QueuedTrack> {
             .added_by
             .as_ref()
             .map(|person| person.id.clone()),
+        place,
     })
-}
-
-/// Whether `entry` counts toward smart shuffle's spacing: a playable song of the collection,
-/// whose occurrence ids are `known`. One that cannot play is skipped, so it spaces nothing.
-fn spaces<O>(known: &HashSet<&str>, entry: &Entry<O>) -> bool {
-    entry.track.playable && known.contains(entry.uid.as_str())
 }
 
 #[cfg(test)]
@@ -2434,7 +2519,8 @@ mod tests {
             .map(|index| track(&index.to_string()))
             .collect();
         order.start(songs, 0, Some(()));
-        order.recommend(vec![track("pick")], ());
+        let third = order.spots().remove(0).uid;
+        assert!(order.recommend(vec![(third, vec![track("pick")])], ()));
         order
     }
 

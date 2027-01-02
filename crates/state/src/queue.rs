@@ -1,5 +1,5 @@
-use std::collections::HashSet;
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
@@ -11,7 +11,7 @@ use logic::station::Station;
 use music::connect::{QueuedTrack, Repeat, Shuffle};
 use music::{Features, Track, TrackId};
 
-use crate::{Blocked, AppSettings, Outcome, Session, SessionEvent, Shelf, Toast, Toasts};
+use crate::{AppSettings, Blocked, Outcome, Session, SessionEvent, Shelf, Toast, Toasts};
 
 mod view;
 pub(crate) use logic::queue::Reach;
@@ -65,8 +65,7 @@ pub struct Queue {
 /// otherwise, as it does when an artist is blocked. A queue with nothing else is left whole.
 fn sift(order: &mut Order<Origin>, blocked: &HashSet<String>, queued: bool) {
     let skipped = |track: &Track| crate::blocked::skips(blocked, track);
-    if blocked.is_empty()
-        || (order.current().is_none_or(skipped) && order.upcoming().all(skipped))
+    if blocked.is_empty() || (order.current().is_none_or(skipped) && order.upcoming().all(skipped))
     {
         return;
     }
@@ -144,7 +143,11 @@ impl Queue {
     }
 
     /// `edit` without leaving anything out, for a queue another device owns.
-    fn mirror<T>(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Order<Origin>) -> T) -> T {
+    fn mirror<T>(
+        &mut self,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut Order<Origin>) -> T,
+    ) -> T {
         let before = self.order.revision();
         let answer = edit(&mut self.order);
         if self.order.revision() != before {
@@ -239,6 +242,8 @@ impl Queue {
         answer: Result<Fetched>,
         cx: &mut Context<Self>,
     ) -> Landing<Origin> {
+        let app: &App = cx;
+        let answer = answer.map(|fetched| fetched.without(|track| self.blocks(track, app)));
         self.edit(cx, |order| order.land(request, answer))
     }
 

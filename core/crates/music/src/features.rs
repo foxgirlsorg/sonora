@@ -106,16 +106,6 @@ pub trait CollectionRadio: Send + Sync {
     ) -> Result<(Vec<Track>, Option<String>)>;
 }
 
-/// The provider recommends songs to mix into a shuffled playlist itself, as Spotify's smart
-/// shuffle does. Any other playlist gets them from its radio, so this only picks the better
-/// source.
-#[async_trait]
-pub trait SmartShuffle: Send + Sync {
-    /// Songs that go with the playlist `playlist_id` and are not in it, or none when the
-    /// provider has nothing to recommend.
-    async fn recommendations(&self, playlist_id: &str) -> Result<Vec<Track>>;
-}
-
 /// The provider finds songs by how they sound, as a Navidrome server does through AudioMuse-AI.
 /// It is what a song's radio page lists and what smart shuffle mixes in. Unlike [`Radio`], it
 /// never makes up for a song it knows nothing like with songs picked at random.
@@ -548,7 +538,6 @@ pub struct TrackOpensDetails;
 impl Feature for dyn BlockedArtists {}
 impl Feature for dyn Radio {}
 impl Feature for dyn CollectionRadio {}
-impl Feature for dyn SmartShuffle {}
 impl Feature for dyn SoundAlikes {}
 impl Feature for dyn NewReleases {}
 impl Feature for dyn Stations {}
