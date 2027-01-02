@@ -25,7 +25,7 @@ const BASE_URL: &str = "https://github.com/sonorahq/sonora";
 /// The foxgirls.org logo, registered by the binary's asset source.
 const LOGO: &str = "brand/foxgirls.svg";
 /// How tall the logo stands, as a share of a list thumbnail.
-const LOGO_HEIGHT: f32 = 1.6;
+const LOGO_HEIGHT: f32 = 0.6;
 /// The logo's width over its height.
 const LOGO_SHAPE: f32 = 0.577;
 
@@ -230,14 +230,9 @@ impl SettingsView {
             .child(t!("settings-notice"))
     }
 
-    /// Who builds the app: the foxgirls.org logo over its name, which opens the site.
+    /// Who builds the app, on one line: the words, then the logo and name that open the site.
     pub(super) fn team(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let heading = Label::new(t!("settings-team"))
-            .eyebrow()
-            .flex_1()
-            .min_w_0()
-            .heading("settings-team", 2);
         let height = theme.metrics.thumb * LOGO_HEIGHT;
 
         let site = div()
@@ -245,26 +240,25 @@ impl SettingsView {
             .role(gpui::accesskit::Role::Link)
             .aria_label(WEBSITE)
             .flex()
-            .flex_col()
             .items_center()
-            .gap_2()
-            .py_2()
-            .px_4()
+            .gap_1()
+            .px_1()
             .rounded(theme.radius)
             .cursor_pointer()
             .on_click(|_, _, cx| cx.open_url(WEBSITE_URL))
-            .child(img(LOGO).h(height).w(height * LOGO_SHAPE))
-            .child(
-                div()
-                    .text_size(theme.text(Text::Small))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(WEBSITE),
-            )
+            .child(img(LOGO).h(height).w(height * LOGO_SHAPE).flex_none())
+            .child(div().font_weight(FontWeight::MEDIUM).child(WEBSITE))
             .glowed(theme.secondary_hover);
 
-        Beside::new(div().flex().justify_center().child(site))
-            .label(heading)
-            .indent(true)
+        let line = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(theme.text(Text::Small))
+            .child(Label::new(t!("settings-team")).heading("settings-team", 2))
+            .child(site);
+
+        Beside::new(line).indent(true)
     }
 }
 

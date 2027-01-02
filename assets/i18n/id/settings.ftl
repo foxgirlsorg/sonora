@@ -507,7 +507,7 @@ settings-team = Tim
 settings-role-lead-maintainer = Pemelihara Utama
 settings-role-maintainer = Pemelihara
 settings-role-contributor = Kontributor
-settings-notice = Hak cipta © 2024 foxgirls.org. Tenko hadir tanpa jaminan apa pun. Ini adalah perangkat lunak bebas, dan Anda dipersilakan untuk mendistribusikannya kembali sesuai dengan ketentuan GNU General Public License versi 3 atau yang lebih baru. Tenko adalah klien tidak resmi.
+settings-notice = Hak cipta © 2024 foxgirls.org
 
 # themes
 theme-system = Sistem

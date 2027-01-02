@@ -545,7 +545,7 @@ settings-team-others = { $count ->
    *[other] y { $count } colaboradores más
 }
 settings-ai = Conoce cómo usamos la IA en el desarrollo
-settings-notice = Copyright © 2024 foxgirls.org. Tenko se distribuye sin ninguna garantía. Es software libre y puedes redistribuirlo según los términos de la Licencia Pública General de GNU, versión 3 o posterior. Tenko es un cliente no oficial.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = Sistema

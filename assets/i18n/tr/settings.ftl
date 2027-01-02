@@ -549,7 +549,7 @@ settings-team-others = { $count ->
 }
 # Under the team, a link to the page about how the project uses AI tools.
 settings-ai = Geliştirmede yapay zekâyı nasıl kullandığımızı öğren
-settings-notice = Copyright © 2024 foxgirls.org. Tenko kesinlikle hiçbir garanti vermez. Bu özgür bir yazılımdır ve GNU Genel Kamu Lisansı sürüm 3 ya da sonrasının koşulları altında yeniden dağıtabilirsin. Tenko resmi olmayan bir istemcidir.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = Sistem

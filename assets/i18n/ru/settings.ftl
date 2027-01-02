@@ -517,7 +517,7 @@ settings-team = Команда
 settings-role-lead-maintainer = Ведущий разработчик
 settings-role-maintainer = Разработчик
 settings-role-contributor = Контрибьютор
-settings-notice = Copyright © 2024 foxgirls.org. Tenko поставляется без каких-либо гарантий. Это свободное программное обеспечение, и вы можете распространять его на условиях GNU General Public License версии 3 или новее. Tenko — неофициальный клиент.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = Системная

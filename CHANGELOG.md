@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- About is shorter: the logo sits on the "Built with ❤️ by" line, and the notice is just the copyright.
+
 ## [0.58.1] - 2027-01-02
 
 ### Added

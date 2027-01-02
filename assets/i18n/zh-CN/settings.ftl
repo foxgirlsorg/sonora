@@ -509,7 +509,7 @@ settings-team = 团队
 settings-role-lead-maintainer = 首席维护者
 settings-role-maintainer = 维护者
 settings-role-contributor = 贡献者
-settings-notice = 版权所有 © 2024 foxgirls.org。Tenko 不提供任何担保。它是自由软件，你可以根据 GNU 通用公共许可证第 3 版或更高版本的条款重新分发。Tenko 是非官方客户端。
+settings-notice = 版权所有 © 2024 foxgirls.org
 
 # themes
 theme-system = 系统

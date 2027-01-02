@@ -552,7 +552,7 @@ settings-team-others = { $count ->
 }
 # Under the team, a link to the page about how the project uses AI tools.
 settings-ai = بیشتر بدانید که در توسعه چگونه از هوش مصنوعی استفاده می‌کنیم
-settings-notice = حق نشر © 2024 foxgirls.org. Tenko هیچ ضمانتی ندارد. این نرم‌افزار آزاد است و می‌توانید آن را تحت شرایط مجوز عمومی گنو نسخه ۳ یا جدیدتر بازنشر کنید. Tenko یک کلاینت غیررسمی است.
+settings-notice = حق نشر © 2024 foxgirls.org
 
 # themes
 theme-system = سیستم

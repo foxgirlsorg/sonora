@@ -538,7 +538,7 @@ settings-team-others = { $count ->
    *[other] a { $count } dalších přispěvatelů
 }
 settings-ai = Zjisti, jak při vývoji používáme AI
-settings-notice = Copyright © 2024 foxgirls.org. Tenko je poskytována bez jakýchkoli záruk. Jde o svobodný software a můžeš ji šířit za podmínek GNU General Public License verze 3 nebo novější. Tenko je neoficiální klient.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = Podle systému

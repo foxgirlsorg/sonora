@@ -517,7 +517,7 @@ settings-team-others = { $count ->
     [one] i { $count } col·laborador més
    *[other] i { $count } col·laboradors més
 }
-settings-notice = Copyright © 2024 foxgirls.org. Tenko es proporciona sense cap garantia. És programari lliure i el pots redistribuir d'acord amb les condicions de la Llicència Pública General de GNU, versió 3 o posterior. Tenko és una aplicació no oficial.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = Del sistema

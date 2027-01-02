@@ -571,7 +571,7 @@ settings-team-others = { $count ->
 # Under the team, a link to the page about how the project uses AI tools.
 settings-ai = Learn how we use AI in development
 settings-based-on = Based on Sonora, © 2026 Sonora Contributors
-settings-notice = Copyright © 2024 foxgirls.org. Tenko comes with absolutely no warranty. It is free software, and you are welcome to redistribute it under the terms of the GNU General Public License version 3 or later. Tenko is an unofficial client.
+settings-notice = Copyright © 2024 foxgirls.org
 
 # themes
 theme-system = System
