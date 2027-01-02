@@ -2009,9 +2009,12 @@ impl Playback {
         // the line ends at a song the provider cannot play, such as a local file, which another
         // engine plays in between
         engine.lineup(connect::QueueWindow {
-            previous: recent_queue(queue),
+            previous: recent_queue(queue, connect::RECENT_QUEUE_LIMIT),
             current_uid: queue.current_uid().map(str::to_owned),
-            upcoming: queue.connect_upcoming().take(lined_up(queue)).collect(),
+            upcoming: queue
+                .connect_upcoming()
+                .take(lined_up(queue, connect::UPCOMING_QUEUE_LIMIT))
+                .collect(),
         });
     }
 

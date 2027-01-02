@@ -9,9 +9,8 @@ use logic::connect::{
     skipped_forward, started,
 };
 use music::connect::{
-    Collection, Command, Connect, Device, Elsewhere, Event, Invite, Jam, Mode, Naming, QueuedTrack,
-    RECENT_QUEUE_LIMIT as PREVIOUS, Request, Roster, Snapshot, Start,
-    UPCOMING_QUEUE_LIMIT as UPCOMING,
+    Collection, Command, Connect, Device, Elsewhere, Event, Invite, Jam, Mode, Naming, QueueLimits,
+    QueuedTrack, Request, Roster, Shuffle, Snapshot, Start, UPCOMING_QUEUE_LIMIT,
 };
 use music::{Contributor, ItemId, Track, TrackId};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -30,7 +29,6 @@ const REPORT_SLACK: Duration = Duration::from_secs(2);
 const KEPT_PEOPLE: usize = 256;
 /// Resolving a queue should not fan out into a request for every track at once.
 const QUEUE_READS: usize = 8;
-const REMOTE_TRACKS: usize = 25;
 /// How close a reported volume has to come to the one asked for to count as it.
 const VOLUME_MATCH: f32 = 0.015;
 /// How long a track change or seek asked of another device is shown before the device has
@@ -392,10 +390,12 @@ impl Devices {
             QueuePosition::Upcoming(_) => true,
             QueuePosition::Current => return None,
         };
-        self.link.as_ref().filter(|link| link.queue_jump())?;
+        let link = self.link.as_ref().filter(|link| link.queue_jump())?;
         let remote = self.steered()?;
         let track = self.queue_row(position)?;
-        if !forward && (track.queued || track.uid.is_empty() || remote.state.context.is_none()) {
+        // going back needs a collection to go back in, unless the network can jump anywhere
+        let bound = !link.jumps_anywhere() && (track.queued || remote.state.context.is_none());
+        if !forward && (track.uid.is_empty() || bound) {
             return None;
         }
         Some(crate::RemoteQueuePick {
@@ -1310,12 +1310,13 @@ impl Devices {
             return;
         };
         let state = &remote.state;
+        let shown = self.limits().shown;
         // The playing song comes first, so it is read in the same concurrent batch.
         let window = || {
             state
                 .track
                 .iter()
-                .chain(state.upcoming.iter().take(REMOTE_TRACKS))
+                .chain(state.upcoming.iter().take(shown))
                 .chain(&state.previous)
         };
         let mut seen = HashSet::new();
@@ -1416,9 +1417,11 @@ impl Devices {
             }
             Command::Seek(at) => self.seek(at, cx),
             Command::Volume(level) => self.here(cx, |playback, cx| playback.set_volume(level, cx)),
-            Command::Shuffle(mode) => self
-                .queue
-                .update(cx, |queue, cx| queue.set_shuffle_mode(mode, cx)),
+            Command::Shuffle(mode) => {
+                let plain = self.plain_shuffle();
+                self.queue
+                    .update(cx, |queue, cx| shuffle_as(queue, mode, plain, cx))
+            }
             Command::Repeat(mode) => self.here(cx, |playback, cx| playback.set_repeat(mode, cx)),
             Command::Enqueue { id, added_by } => self.enqueue(id, added_by, cx),
             Command::Start(start) => self.start(start, cx),
@@ -1521,9 +1524,10 @@ impl Devices {
         }
         // the engine that plays an observing app's queue knows its songs only up to the first one
         // it cannot play, so its edit stands for those and everything after them stays in place
+        let limits = self.limits();
         let upcoming_reach = match self.observes() {
-            true => lined_up(self.queue.read(cx)),
-            false => UPCOMING,
+            true => lined_up(self.queue.read(cx), UPCOMING_QUEUE_LIMIT),
+            false => limits.upcoming,
         };
         self.change(
             Start {
@@ -1532,7 +1536,7 @@ impl Devices {
                 restart: false,
             },
             Reach::Reported {
-                past: PREVIOUS,
+                past: limits.recent,
                 upcoming: upcoming_reach,
             },
             cx,
@@ -1558,10 +1562,13 @@ impl Devices {
     pub(crate) fn start(&mut self, start: Start, cx: &mut Context<Self>) {
         let reach = match start.restart {
             true => Reach::Handed,
-            false => Reach::Reported {
-                past: PREVIOUS,
-                upcoming: UPCOMING,
-            },
+            false => {
+                let limits = self.limits();
+                Reach::Reported {
+                    past: limits.recent,
+                    upcoming: limits.upcoming,
+                }
+            }
         };
         self.change(start, reach, cx);
     }
@@ -1743,16 +1750,30 @@ impl Devices {
             && playback.live_position().abs_diff(sent.live_position()) <= REPORT_SLACK
     }
 
+    /// How much of the queue the device network carries.
+    fn limits(&self) -> QueueLimits {
+        self.link
+            .as_ref()
+            .map(|link| link.queue_limits())
+            .unwrap_or_default()
+    }
+
+    /// Whether the device network only knows shuffle on or off.
+    fn plain_shuffle(&self) -> bool {
+        self.link.as_ref().is_some_and(|link| link.plain_shuffle())
+    }
+
     /// The local queue and playback as a snapshot, regardless of who has playback.
     fn snapshot(&self, cx: &App) -> Option<Snapshot> {
         let playback = self.playback.read(cx);
         let queue = self.queue.read(cx);
         let track = queue.current()?;
         let context = queue.context_origin().and_then(collection_of);
+        let limits = self.limits();
         Some(Snapshot {
             track: queue.connect_current(),
-            previous: recent_queue(queue),
-            upcoming: queue.connect_upcoming().take(UPCOMING).collect(),
+            previous: recent_queue(queue, limits.recent),
+            upcoming: queue.connect_upcoming().take(limits.upcoming).collect(),
             index: context.is_some().then(|| queue.place()).flatten(),
             context,
             playing: playback.wants_playing(),
@@ -1808,5 +1829,14 @@ impl Devices {
                 Command::Pause,
             ));
         }
+    }
+}
+
+/// Shuffles `queue` as a remote end asked. A `plain` one only says on or off, so on keeps a smart
+/// shuffle that already runs.
+fn shuffle_as(queue: &mut Queue, mode: Shuffle, plain: bool, cx: &mut Context<Queue>) {
+    match plain {
+        true => queue.set_shuffle(mode.shuffles(), cx),
+        false => queue.set_shuffle_mode(mode, cx),
     }
 }

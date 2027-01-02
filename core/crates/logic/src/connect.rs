@@ -6,10 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
-use music::connect::{
-    Collection, QueuedTrack, RECENT_QUEUE_LIMIT as PREVIOUS, Shuffle, Snapshot, Start,
-    UPCOMING_QUEUE_LIMIT as UPCOMING,
-};
+use music::connect::{Collection, QueuedTrack, Shuffle, Snapshot, Start};
 use music::features::Radio;
 use music::{Contributor, Features, ItemId, MusicApi, Track, TrackId};
 
@@ -134,18 +131,18 @@ impl Shift {
 }
 
 /// How many of the queue's next songs the engine playing them is told of: those before the first
-/// one the provider cannot play, such as a local file, and at most [`UPCOMING`].
-pub fn lined_up(queue: &Order<Origin>) -> usize {
+/// one the provider cannot play, such as a local file, and at most `limit`.
+pub fn lined_up(queue: &Order<Origin>, limit: usize) -> usize {
     queue
         .upcoming()
         .take_while(|track| track.id.as_ref().is_some_and(|id| id.provider().is_some()))
         .count()
-        .min(UPCOMING)
+        .min(limit)
 }
 
-/// Returns the tail of the provider's play history in chronological order.
-pub fn recent_queue(queue: &Order<Origin>) -> Vec<QueuedTrack> {
-    let mut previous: Vec<_> = queue.connect_previous().rev().take(PREVIOUS).collect();
+/// Returns the last `limit` songs of the provider's play history in chronological order.
+pub fn recent_queue(queue: &Order<Origin>, limit: usize) -> Vec<QueuedTrack> {
+    let mut previous: Vec<_> = queue.connect_previous().rev().take(limit).collect();
     previous.reverse();
     previous
 }

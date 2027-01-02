@@ -11,6 +11,29 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 pub const RECENT_QUEUE_LIMIT: usize = 10;
 /// Number of upcoming songs in Spotify's Connect queue window.
 pub const UPCOMING_QUEUE_LIMIT: usize = 80;
+/// Number of upcoming songs of another device's queue that are read in to be shown.
+pub const SHOWN_QUEUE_LIMIT: usize = 25;
+
+/// How much of the queue a network carries around the current song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QueueLimits {
+    /// Songs of the history before the current one.
+    pub recent: usize,
+    /// Songs after the current one.
+    pub upcoming: usize,
+    /// How many of the upcoming songs are shown while another device plays.
+    pub shown: usize,
+}
+
+impl Default for QueueLimits {
+    fn default() -> Self {
+        Self {
+            recent: RECENT_QUEUE_LIMIT,
+            upcoming: UPCOMING_QUEUE_LIMIT,
+            shown: SHOWN_QUEUE_LIMIT,
+        }
+    }
+}
 
 /// The collection a track plays from, as far as the remote end needs to know it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -397,6 +420,9 @@ pub struct Connect {
     /// Whether the network has group sessions to start and join.
     jams: bool,
     queue_jump: bool,
+    jumps_anywhere: bool,
+    plain_shuffle: bool,
+    limits: QueueLimits,
     requests: UnboundedSender<Request>,
     events: Mutex<Option<UnboundedReceiver<Event>>>,
 }
@@ -411,6 +437,9 @@ impl Connect {
                 device,
                 jams: true,
                 queue_jump: false,
+                jumps_anywhere: false,
+                plain_shuffle: false,
+                limits: QueueLimits::default(),
                 requests,
                 events: Mutex::new(Some(events)),
             },
@@ -449,5 +478,55 @@ impl Connect {
 
     pub fn jams(&self) -> bool {
         self.jams
+    }
+
+    /// Marks a network whose queue jump also reaches back, with or without a collection.
+    pub fn with_jumps_anywhere(mut self) -> Self {
+        self.jumps_anywhere = true;
+        self
+    }
+
+    pub fn jumps_anywhere(&self) -> bool {
+        self.jumps_anywhere
+    }
+
+    /// Marks a network that only knows shuffle on or off, so turning it on leaves a smart
+    /// shuffle as it is.
+    pub fn with_plain_shuffle(mut self) -> Self {
+        self.plain_shuffle = true;
+        self
+    }
+
+    pub fn plain_shuffle(&self) -> bool {
+        self.plain_shuffle
+    }
+
+    pub fn with_queue_limits(mut self, limits: QueueLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// How much of the queue is reported, shown and edited over this network.
+    pub fn queue_limits(&self) -> QueueLimits {
+        self.limits
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Connect, QueueLimits};
+
+    #[test]
+    fn a_network_keeps_the_usual_queue_limits_unless_it_asks_for_others() {
+        let (link, ..) = Connect::new("me".to_owned());
+        assert_eq!(
+            link.queue_limits(),
+            QueueLimits {
+                recent: 10,
+                upcoming: 80,
+                shown: 25,
+            }
+        );
+        assert!(!link.jumps_anywhere() && !link.plain_shuffle());
     }
 }

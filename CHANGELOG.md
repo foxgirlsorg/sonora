@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Control shuffle and repeat on your other Navidrome devices.
+- Share queues of up to 500 songs between Navidrome devices.
+- Jump to earlier songs in another Navidrome device's queue.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
 - Smart shuffle works from anywhere and keeps playing songs that sound alike.
 - The sidebar lists your playlists with their covers above the pins.

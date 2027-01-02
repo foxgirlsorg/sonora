@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context as _, Result};
 use music::connect::{
     Command, Connect, Device, DeviceKind, Elsewhere, Event, Invite, Jam, JamMember, Mode, Naming,
-    QueuedTrack, RECENT_QUEUE_LIMIT, Request, Roster, Snapshot, Start, UPCOMING_QUEUE_LIMIT,
+    QueueLimits, QueuedTrack, Repeat, Request, Roster, Shuffle, Snapshot, Start,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -29,6 +29,12 @@ const MOVE_LIMIT: Duration = Duration::from_secs(20);
 const DRIFT: Duration = Duration::from_secs(3);
 /// The length and alphabet of a session code.
 const CODE_LENGTH: usize = 8;
+/// The queue the account's apps exchange: 50 songs before the current one and 500 in all.
+const QUEUE_LIMITS: QueueLimits = QueueLimits {
+    recent: 50,
+    upcoming: 449,
+    shown: 449,
+};
 
 /// What a device plays, as the server carries it. Times are in seconds.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -44,6 +50,15 @@ struct State {
     playing: bool,
     queue: Vec<String>,
     index: usize,
+    /// Missing when the device cannot be told to change it, as `repeat` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shuffle: Option<bool>,
+    /// Kept as text, so a mode this app does not know leaves the rest readable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeat: Option<String>,
+    /// Whether the device takes the `jump` command.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    jump: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -84,7 +99,7 @@ struct Devices {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct Order {
     action: String,
     position: f64,
@@ -92,6 +107,13 @@ struct Order {
     index: usize,
     queue: Vec<String>,
     playing: bool,
+    /// The song `jump` expects at `index`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    song_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shuffle: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repeat: Option<String>,
 }
 
 /// What the event stream task hands the worker.
@@ -120,7 +142,12 @@ pub(crate) async fn attach(mut client: SubsonicClient, slug: &str) -> SubsonicCl
     let (handle, requests, events) = Connect::new(me.clone());
     let worker = Worker::new(client.clone(), me, events);
     tokio::spawn(worker.run(requests));
-    client.connect = Some(Arc::new(handle.with_queue_jump()));
+    let handle = handle
+        .with_queue_jump()
+        .with_jumps_anywhere()
+        .with_plain_shuffle()
+        .with_queue_limits(QUEUE_LIMITS);
+    client.connect = Some(Arc::new(handle));
     client
 }
 
@@ -246,9 +273,7 @@ impl Worker {
             Request::Publish(snapshot) => self.publish(snapshot).await,
             Request::Transfer(target) => self.transfer(target).await,
             Request::Control(target, command) => self.control(&target, command).await,
-            Request::Jump { device, track, .. } => {
-                self.control(&device, Command::SelectQueue(track.uid)).await
-            }
+            Request::Jump { device, track, .. } => self.jump(&device, track).await,
             Request::Start => self.session(&[("action", "create")], Event::JamFailed).await,
             Request::Join(code) => {
                 self.session(&[("action", "join"), ("code", &code)], Event::JamFailed)
@@ -397,15 +422,7 @@ impl Worker {
             self.start_here(&state);
             return;
         }
-        let order = Order {
-            action: "transfer".to_owned(),
-            position: state.position,
-            index: state.index,
-            queue: queue_of(&state),
-            playing: state.playing,
-            ..Order::default()
-        };
-        if !self.order(&target, order).await {
+        if !self.order(&target, transfer_of(state)).await {
             self.moving = None;
             self.emit(Event::TransferFailed(target));
         }
@@ -418,6 +435,21 @@ impl Worker {
             preserve_queue: true,
             restart: true,
         })));
+    }
+
+    /// Asks `target` to play another row of its queue. A device that takes no `jump` is handed
+    /// the queue again from that row.
+    async fn jump(&mut self, target: &str, track: QueuedTrack) {
+        let takes = self.state_on(target).is_some_and(|state| state.jump);
+        let Some(index) = place_of(&track.uid).filter(|_| takes) else {
+            return self.control(target, Command::SelectQueue(track.uid)).await;
+        };
+        let order = Order {
+            index,
+            song_id: track.id,
+            ..action("jump")
+        };
+        self.order(target, order).await;
     }
 
     async fn control(&mut self, target: &str, command: Command) {
@@ -464,11 +496,7 @@ impl Worker {
                     return;
                 };
                 state.queue = queue_of(&state);
-                let Some(index) = uid
-                    .strip_prefix('q')
-                    .and_then(|at| at.parse::<usize>().ok())
-                    .filter(|at| *at < state.queue.len())
-                else {
+                let Some(index) = place_of(&uid).filter(|at| *at < state.queue.len()) else {
                     return;
                 };
                 state.index = index;
@@ -476,7 +504,15 @@ impl Worker {
                 state.playing = true;
                 transfer_of(state)
             }
-            Command::Shuffle(_) | Command::Repeat(_) | Command::Released => return,
+            Command::Shuffle(mode) => Order {
+                shuffle: Some(mode.shuffles()),
+                ..action("shuffle")
+            },
+            Command::Repeat(mode) => Order {
+                repeat: Some(repeat_name(mode).to_owned()),
+                ..action("repeat")
+            },
+            Command::Released => return,
         };
         self.order(target, order).await;
     }
@@ -525,8 +561,25 @@ impl Worker {
                     playing: order.playing,
                     index: order.index,
                     queue: order.queue,
+                    shuffle: order.shuffle,
+                    repeat: order.repeat,
                     ..State::default()
                 });
+            }
+            "shuffle" => match order.shuffle {
+                Some(on) => Command::Shuffle(on.into()),
+                None => return,
+            },
+            "repeat" => match order.repeat.as_deref().and_then(repeat_of) {
+                Some(mode) => Command::Repeat(mode),
+                None => return,
+            },
+            "jump" => {
+                let now = self.published.as_deref();
+                match now.and_then(|now| jump_command(now, order.index, &order.song_id)) {
+                    Some(command) => command,
+                    None => return,
+                }
             }
             _ => return,
         };
@@ -650,6 +703,9 @@ impl Worker {
                 position: at,
                 queue: vec![state.song_id.clone()],
                 index: 0,
+                // a guest plays along and keeps its own modes
+                shuffle: None,
+                repeat: None,
                 ..state.clone()
             }),
         }
@@ -850,6 +906,8 @@ fn transfer_of(state: State) -> Order {
         index: state.index,
         playing: state.playing,
         queue: queue_of(&state),
+        shuffle: state.shuffle,
+        repeat: state.repeat,
         ..Order::default()
     }
 }
@@ -859,6 +917,47 @@ fn queue_of(state: &State) -> Vec<String> {
     match state.queue.is_empty() {
         true => vec![state.song_id.clone()],
         false => state.queue.clone(),
+    }
+}
+
+/// The place in the reported queue that a row's uid from `snapshot_of` names.
+fn place_of(uid: &str) -> Option<usize> {
+    uid.strip_prefix('q')?.parse().ok()
+}
+
+/// What a jump to `index` of the reported queue asks of this app, which reported `now`. The queue
+/// may have changed since, so the row nearest to `index` holding the song `id` is taken, and the
+/// jump is ignored when none does. The song that plays is played on rather than selected, since
+/// selecting it would pause it.
+fn jump_command(now: &Snapshot, index: usize, id: &str) -> Option<Command> {
+    let (at, row) = now
+        .previous
+        .iter()
+        .chain(&now.track)
+        .chain(&now.upcoming)
+        .enumerate()
+        .filter(|(_, row)| row.id == id)
+        .min_by_key(|(at, _)| at.abs_diff(index))?;
+    Some(match now.track.is_some() && at == now.previous.len() {
+        true => Command::Play,
+        false => Command::SelectQueue(row.uid.clone()),
+    })
+}
+
+fn repeat_name(mode: Repeat) -> &'static str {
+    match mode {
+        Repeat::Off => "off",
+        Repeat::All => "all",
+        Repeat::One => "one",
+    }
+}
+
+fn repeat_of(name: &str) -> Option<Repeat> {
+    match name {
+        "off" => Some(Repeat::Off),
+        "all" => Some(Repeat::All),
+        "one" => Some(Repeat::One),
+        _ => None,
     }
 }
 
@@ -885,11 +984,14 @@ fn state_of(snapshot: &Snapshot) -> State {
             ..State::default()
         };
     };
+    // a start made from a whole collection can name more than the server takes
+    let skipped = snapshot.previous.len().saturating_sub(QUEUE_LIMITS.recent);
     let queue = snapshot
         .previous
         .iter()
+        .skip(skipped)
         .chain([track])
-        .chain(&snapshot.upcoming)
+        .chain(snapshot.upcoming.iter().take(QUEUE_LIMITS.upcoming))
         .map(|row| row.id.clone())
         .collect();
     State {
@@ -899,7 +1001,10 @@ fn state_of(snapshot: &Snapshot) -> State {
         volume: f64::from(snapshot.volume),
         playing: snapshot.playing,
         queue,
-        index: snapshot.previous.len(),
+        index: snapshot.previous.len() - skipped,
+        shuffle: snapshot.shuffle.map(Shuffle::shuffles),
+        repeat: snapshot.repeat.map(|mode| repeat_name(mode).to_owned()),
+        jump: true,
         ..State::default()
     }
 }
@@ -907,9 +1012,13 @@ fn state_of(snapshot: &Snapshot) -> State {
 /// `state` as the app reads another device's playback. A row's uid is its place in the queue.
 fn snapshot_of(state: &State) -> Snapshot {
     let volume = state.volume.clamp(0., 1.) as f32;
+    let shuffle = state.shuffle.map(Shuffle::from);
+    let repeat = state.repeat.as_deref().and_then(repeat_of);
     if state.song_id.is_empty() {
         return Snapshot {
             volume,
+            shuffle,
+            repeat,
             ..Snapshot::default()
         };
     }
@@ -920,7 +1029,7 @@ fn snapshot_of(state: &State) -> Snapshot {
         row.uid = format!("q{at}");
         row
     };
-    let from = index.saturating_sub(RECENT_QUEUE_LIMIT);
+    let from = index.saturating_sub(QUEUE_LIMITS.recent);
     let mut current = row((index, &state.song_id));
     current.id = state.song_id.clone();
     Snapshot {
@@ -936,13 +1045,15 @@ fn snapshot_of(state: &State) -> Snapshot {
             .iter()
             .enumerate()
             .skip(index + 1)
-            .take(UPCOMING_QUEUE_LIMIT)
+            .take(QUEUE_LIMITS.upcoming)
             .map(row)
             .collect(),
         playing: state.playing,
         position: seconds(state.position),
         duration: seconds(state.duration),
         volume,
+        shuffle,
+        repeat,
         stamp: Some(SystemTime::now()),
         ..Snapshot::default()
     }
@@ -950,7 +1061,67 @@ fn snapshot_of(state: &State) -> Snapshot {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, session_code, snapshot_of, state_of};
+    use music::connect::{Command, Repeat, Shuffle};
+
+    use super::{State, jump_command, session_code, snapshot_of, state_of};
+
+    fn queue(songs: usize, index: usize) -> State {
+        let queue: Vec<String> = (0..songs).map(|at| at.to_string()).collect();
+        State {
+            song_id: queue[index].clone(),
+            queue,
+            index,
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn a_long_queue_survives_the_round_trip() {
+        let state = queue(120, 40);
+        let back = state_of(&snapshot_of(&state));
+        assert_eq!(back.queue, state.queue);
+        assert_eq!(back.index, 40);
+    }
+
+    #[test]
+    fn a_queue_is_cut_to_500_songs_around_the_current_one() {
+        let back = state_of(&snapshot_of(&queue(700, 100)));
+        assert_eq!(back.queue.len(), 500);
+        assert_eq!(back.queue[0], "50");
+        assert_eq!(back.index, 50);
+    }
+
+    #[test]
+    fn shuffle_and_repeat_tell_off_from_missing() {
+        let read = |json: &str| snapshot_of(&serde_json::from_str::<State>(json).unwrap());
+        let set = read(r#"{"songId":"a","shuffle":true,"repeat":"one"}"#);
+        assert_eq!(set.shuffle, Some(Shuffle::On));
+        assert_eq!(set.repeat, Some(Repeat::One));
+        let off = read(r#"{"songId":"a","shuffle":false,"repeat":"off"}"#);
+        assert_eq!(off.shuffle, Some(Shuffle::Off));
+        assert_eq!(off.repeat, Some(Repeat::Off));
+        let missing = read(r#"{"songId":"a","repeat":"sideways"}"#);
+        assert_eq!(missing.shuffle, None);
+        assert_eq!(missing.repeat, None);
+
+        let sent = serde_json::to_string(&state_of(&off)).unwrap();
+        assert!(sent.contains(r#""shuffle":false"#));
+        let sent = serde_json::to_string(&state_of(&missing)).unwrap();
+        assert!(!sent.contains("shuffle") && !sent.contains("repeat"));
+    }
+
+    #[test]
+    fn a_jump_finds_its_row_in_a_queue_that_moved() {
+        let mut state = queue(5, 2);
+        state.queue[4] = "0".to_owned();
+        let now = snapshot_of(&state);
+        let select = |uid: &str| Some(Command::SelectQueue(uid.to_owned()));
+        assert_eq!(jump_command(&now, 4, "0"), select("q4"));
+        assert_eq!(jump_command(&now, 1, "0"), select("q0"));
+        assert_eq!(jump_command(&now, 0, "3"), select("q3"));
+        assert_eq!(jump_command(&now, 2, "2"), Some(Command::Play));
+        assert_eq!(jump_command(&now, 2, "9"), None);
+    }
 
     #[test]
     fn a_queue_survives_the_round_trip() {
